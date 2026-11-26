@@ -169,10 +169,19 @@ def test_malformed_json_422_problem(as_user, seeded, frozen_now):
     assert r.status_code == 422
     assert r.headers["content-type"].startswith("application/problem+json")
     [error] = r.json()["errors"]
-    assert error["field"] == "procedures.0.units" and error["code"] == "INVALID_FIELD"
+    assert error["field"] == "procedures[0].units" and error["code"] == "INVALID_FIELD"
     [attempt] = attempts(seeded)
     assert attempt.outcome == "rejected" and attempt.payload == bad
-    assert attempt.errors[0]["field"] == "procedures.0.units"
+    assert attempt.errors[0]["field"] == "procedures[0].units"
+
+
+def test_units_over_999_is_422_and_recorded(as_user, seeded, frozen_now):
+    bad = body(procedures=[{"code": "97110", "units": 1000, "units_confirmed": True}])
+    r = as_user("u_maine_1").post(URL, json=bad)
+    assert r.status_code == 422
+    assert [e["code"] for e in r.json()["errors"]] == ["INVALID_UNITS"]
+    [attempt] = attempts(seeded)
+    assert attempt.outcome == "rejected" and attempt.errors[0]["code"] == "INVALID_UNITS"
 
 
 def test_non_json_body_gets_global_422(as_user, seeded, frozen_now):

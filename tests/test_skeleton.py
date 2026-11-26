@@ -12,3 +12,12 @@ def test_unknown_route_is_problem_json(client):
     assert r.status_code == 404
     assert r.headers["content-type"].startswith("application/problem+json")
     assert r.json()["request_id"] == r.headers["X-Request-ID"]
+
+
+def test_pydantic_list_index_renders_as_brackets():
+    from app.errors import field_errors_from_pydantic
+
+    [error] = field_errors_from_pydantic(
+        [{"loc": ("body", "procedures", 0, "units"), "msg": "bad"}]
+    )
+    assert error.field == "procedures[0].units" and error.code == "INVALID_FIELD"

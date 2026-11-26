@@ -23,6 +23,7 @@ from app.errors import Conflict, FieldError, ValidationFailed
 
 MAX_NOTE_CHARS = 10_000
 MAX_UNITS_WITHOUT_CONFIRMATION = 30
+MAX_UNITS = 999  # matches the units_in_range CHECK in the migration
 
 
 def local_today(tz: str, now: datetime) -> date:
@@ -189,12 +190,15 @@ def _check_procedures(procedures: list[ProcedureIn]) -> list[FieldError]:
             first_seen[proc.code] = i
 
         # Unit rules apply to every line, even one with a bad code.
-        if proc.units < 1:
+        if not 1 <= proc.units <= MAX_UNITS:
             errors.append(
                 FieldError(
                     field=f"procedures[{i}].units",
                     code="INVALID_UNITS",
-                    message=f"Units for {proc.code} must be at least 1 (got {proc.units}).",
+                    message=(
+                        f"Units for {proc.code} must be between 1 and {MAX_UNITS} "
+                        f"(got {proc.units})."
+                    ),
                 )
             )
         elif proc.units > MAX_UNITS_WITHOUT_CONFIRMATION and not proc.units_confirmed:

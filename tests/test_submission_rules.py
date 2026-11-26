@@ -182,6 +182,20 @@ def test_zero_units(seeded):
     assert "97110" in errors[0].message and "0" in errors[0].message
 
 
+def test_999_units_confirmed_ok(seeded):
+    procs = [ProcedureIn(code="97110", units=999, units_confirmed=True)]
+    assert run(seeded, payload(procedures=procs)) == []
+
+
+def test_1000_units_invalid_even_when_confirmed(seeded):
+    procs = [ProcedureIn(code="97110", units=1000, units_confirmed=True)]
+    errors = run(seeded, payload(procedures=procs))
+    assert codes_of(errors) == ["INVALID_UNITS"]
+    assert errors[0].field == "procedures[0].units"
+    assert "1000" in errors[0].message and "97110" in errors[0].message
+    assert "between 1 and 999" in errors[0].message
+
+
 def test_units_checked_even_when_code_invalid(seeded):
     errors = run(seeded, payload(procedures=[ProcedureIn(code="9921", units=0)]))
     assert codes_of(errors) == ["INVALID_PROCEDURE_CODE", "INVALID_UNITS"]
