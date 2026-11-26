@@ -167,7 +167,7 @@ machine `code`, and a human `message` that says what to fix:
 | duplicate code in one request | `DUPLICATE_PROCEDURE` | "Combine into one line with total units." |
 | units ≥ 1 | `INVALID_UNITS` | |
 | units > 30 without confirmation | `UNITS_NEED_CONFIRMATION` | "40 units for 97110 is unusually high. If correct, resubmit with units_confirmed: true." |
-| ICD-10 format | `INVALID_DIAGNOSIS_CODE` | "'J45.9091' is not a valid ICD-10-CM code (e.g. J45.909)." |
+| ICD-10 format | `INVALID_DIAGNOSIS_CODE` | "'J45.90912' is not a valid ICD-10-CM code (e.g. J45.909)." |
 | note length ≤ 10,000 chars | `NOTE_TOO_LONG` | |
 
 Decisions:

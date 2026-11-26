@@ -268,7 +268,7 @@ def test_zero_units():                   ["INVALID_UNITS"]
 def test_31_units_need_confirmation():   ["UNITS_NEED_CONFIRMATION"]; "units_confirmed" in msg
 def test_31_units_confirmed_ok():        []
 def test_30_units_ok():                  []
-def test_invalid_icd10():                ["INVALID_DIAGNOSIS_CODE"]   # "J45.9091"
+def test_invalid_icd10():                ["INVALID_DIAGNOSIS_CODE"]   # "J45.90912" (ICD-10-CM allows up to 4 chars after the dot, e.g. S72.001A)
 def test_note_too_long():                ["NOTE_TOO_LONG"]           # 10_001 chars
 def test_all_errors_returned_together(): set(codes) == {"DATE_IN_PAST","INVALID_DIAGNOSIS_CODE","INVALID_PROCEDURE_CODE","UNITS_NEED_CONFIRMATION"}
 ```
