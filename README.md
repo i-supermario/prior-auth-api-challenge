@@ -9,11 +9,12 @@ The original challenge text is in [docs/CHALLENGE.md](docs/CHALLENGE.md) (verbat
 Prerequisites: Docker (with Compose v2), [uv](https://docs.astral.sh/uv/), and `python3` (only used below to pull ids out of JSON).
 
 ```bash
-cp .env.example .env                                  # used by the host-side test run
 docker compose up -d --build                          # Postgres 16 + API (migrations run on start)
 docker compose exec api python -m scripts.seed        # synthetic data; safe to re-run
 curl localhost:8000/v1/health                         # {"status":"ok"}
 ```
+
+Configuration comes only from environment variables (`DATABASE_URL`, `TEST_DATABASE_URL`, `JWT_SECRET`, `LOG_LEVEL`); no `.env` file is read. [.env.example](.env.example) documents them, the built-in defaults match it and the local compose setup, and you override one by exporting it in your shell.
 
 Reset to a clean slate with `docker compose down -v` (the audit tables are append-only, so we drop the volume rather than truncate).
 
@@ -114,7 +115,7 @@ uv run ruff check . && uv run ruff format --check .
 - **Database invariants.** Rules that must never be violated are enforced by Postgres, not only by code: a decided request must have `decided_at` and `decided_by`; decided requests and their procedures are final (triggers); `audit_events` and `phi_access_log` are append-only (UPDATE, DELETE and TRUNCATE blocked); an atomic claim (`UPDATE ... WHERE status='submitted'`); units 1..999; unique idempotency key per practice. Every state change writes its audit row in the same transaction.
 - **Errors.** Every error is `application/problem+json` with `{type, title, status, detail, request_id, errors:[{field, code, message}]}`.
 
-**Adding the auditor role** touches four places and nothing existing: (1) add `auditor` to `Role` in `app/auth.py`; (2) add `app/api/auditor.py` with its own prefix and `require_role(Role.auditor)`; (3) add `app/api/schemas/auditor.py` with the fields auditors may see; (4) add an `auditor` branch to `visible_requests` in `app/domain/visibility.py` (for example read-only access to all requests), and include the router in `create_app()`. Users for the role are seeded rows; Its handlers call the same `log_phi_access` as the other routers.
+**Adding the auditor role** needs no change to the other audiences' routers or schemas, but it does touch a few shared files: (1) add `auditor` to `Role` in `app/auth.py`; (2) add `app/api/auditor.py` with its own prefix and `require_role(Role.auditor)`, and include it in `create_app()`; (3) add `app/api/schemas/auditor.py` with the fields auditors may see; (4) add an `auditor` branch to `visible_requests` in `app/domain/visibility.py` (for example read-only access to all requests); (5) add an Alembic migration that extends the `user_affiliation_matches_role` CHECK on `users` (it currently allows only the four existing roles), plus an affiliation column if auditors need one; then seed auditor users. Its handlers should call the same `log_phi_access` as the other routers.
 
 ## Decisions and assumptions
 
