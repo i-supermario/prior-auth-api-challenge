@@ -231,7 +231,7 @@ Every error, from any endpoint, is `application/problem+json` ([RFC 9457](https:
 | `request_id` | Echo of `X-Request-ID`. Quote it to support. |
 | `errors[]` | Field-level problems: `field`, `code`, `message`. Empty when the error is not about specific fields. |
 
-HTTP statuses used: `200`, `201`, `401`, `403`, `404`, `409`, `422`, `500`.
+HTTP statuses used: `200`, `201`, `400`, `401`, `403`, `404`, `405`, `409`, `422`, `500`, and rarely another `4xx` (`HTTP_ERROR`).
 
 Codes your integration can meet are listed first; reviewer and administrator codes are included so the table is complete.
 

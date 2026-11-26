@@ -14,7 +14,9 @@ docker compose exec api python -m scripts.seed        # synthetic data; safe to 
 curl localhost:8000/v1/health                         # {"status":"ok"}
 ```
 
-Configuration comes only from environment variables (`DATABASE_URL`, `TEST_DATABASE_URL`, `JWT_SECRET`, `LOG_LEVEL`); no `.env` file is read. [.env.example](.env.example) documents them, the built-in defaults match it and the local compose setup, and you override one by exporting it in your shell.
+Compose binds host ports 5432 (Postgres) and 8000 (API): stop a local Postgres first, or remap the ports in `docker-compose.yml`.
+
+Configuration comes only from environment variables (`DATABASE_URL`, `TEST_DATABASE_URL`, `JWT_SECRET`, `LOG_LEVEL`); no `.env` file is read. [.env.example](.env.example) documents them. `JWT_SECRET` has no default: compose sets it for the containers and the tests set it for themselves, but any other host-side command (for example `uv run alembic upgrade head`) needs it exported first: `export JWT_SECRET=dev-only-change-me-not-for-production-use`. The other variables have built-in defaults that match `.env.example` and the local compose setup; override one by exporting it in your shell.
 
 Reset to a clean slate with `docker compose down -v` (the audit tables are append-only, so we drop the volume rather than truncate).
 
@@ -146,8 +148,7 @@ Each entry is: requirement, what was unclear, decision.
 ## Known limitations
 
 - Submit attempts with non-JSON bodies, and unexpected 500s, are not recorded in `submission_attempts`.
-- If the accepted-attempt record fails to write after a submit has already committed, the caller gets a 500. Retrying with the same `Idempotency-Key` is safe and returns the original request.
-- `JWT_SECRET` has a development default. It must be set to a real secret (32+ bytes) in any non-local environment.
+- `JWT_SECRET` is required, and the value in `docker-compose.yml` and `.env.example` is public. Any non-local environment must set a real secret (32+ bytes).
 - Audit timestamps come from the database clock; business timestamps (`submitted_at`, `decided_at`) use the app clock via `get_now()`. They can differ slightly.
 - Identity is a stand-in for the identity service; there is no login, token revocation or refresh.
 - No webhooks, no rate limiting, no infrastructure-as-code.
@@ -156,7 +157,7 @@ Each entry is: requirement, what was unclear, decision.
 
 Not deployed and no IaC is included; the shape would be:
 
-- **Compute:** build the `Dockerfile`, push to ECR, run on ECS Fargate (behind an ALB) or App Runner. Container command: `uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000`. Health check path: `/v1/health`.
+- **Compute:** build the `Dockerfile`, push to ECR, run on ECS Fargate (behind an ALB) or App Runner. Container command: `uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log` (uvicorn's access log prints query strings, which can hold PHI such as `member_id`; the app logs its own PHI-free line per request). Health check path: `/v1/health`.
 - **Database:** RDS for PostgreSQL 16 in private subnets, security group open only to the service.
 - **Environment variables:** `DATABASE_URL` (`postgresql+psycopg://user:pass@<rds-endpoint>:5432/priorauth`), `JWT_SECRET` (the key shared with the identity service), `LOG_LEVEL`. Inject the secrets from Secrets Manager or SSM Parameter Store, not the image.
 - **Migrations:** run `alembic upgrade head` as a one-off ECS task (same image and env) before each rollout, rather than at container start, so several tasks never race. (The compose file runs it at start for local convenience.)
