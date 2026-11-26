@@ -1,3 +1,8 @@
+import os
+
+# Before any app import: JWT_SECRET has no default. Same value as .env.example.
+os.environ.setdefault("JWT_SECRET", "dev-only-change-me-not-for-production-use")
+
 from datetime import UTC, date, datetime
 from pathlib import Path
 

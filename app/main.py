@@ -71,8 +71,9 @@ async def request_context_middleware(request: Request, call_next):
     start = time.perf_counter()
     try:
         response = await call_next(request)
-    except Exception:  # noqa: BLE001
-        # Never log the exception text or body: they could contain PHI.
+    except Exception as exc:  # noqa: BLE001
+        # Never log the exception text or body: they could contain PHI (or SQL parameters).
+        logger.error("request_id=%s unhandled=%s", request_id, type(exc).__name__)
         response = problem_response(
             request, 500, "INTERNAL_ERROR", "INTERNAL_ERROR", "Internal server error"
         )

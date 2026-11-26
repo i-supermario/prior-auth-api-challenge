@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     TEST_DATABASE_URL: str = (
         "postgresql+psycopg://priorauth:priorauth@localhost:5432/priorauth_test"
     )
-    JWT_SECRET: str = "dev-only-change-me-not-for-production-use"
+    JWT_SECRET: str  # required: a default would let anyone with the repo mint admin tokens
     LOG_LEVEL: str = "INFO"
 
 

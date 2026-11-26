@@ -21,3 +21,33 @@ def test_pydantic_list_index_renders_as_brackets():
         [{"loc": ("body", "procedures", 0, "units"), "msg": "bad"}]
     )
     assert error.field == "procedures[0].units" and error.code == "INVALID_FIELD"
+
+
+def test_jwt_secret_is_required(monkeypatch):
+    import pytest
+    from pydantic import ValidationError
+
+    from app.config import Settings
+
+    monkeypatch.delenv("JWT_SECRET", raising=False)
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_unhandled_error_logs_request_id_and_type_only(caplog):
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    app = create_app()
+
+    @app.get("/v1/boom")
+    def boom():
+        raise RuntimeError("member mem_alice secret")
+
+    client = TestClient(app, raise_server_exceptions=False)
+    with caplog.at_level("INFO", logger="priorauth"):
+        r = client.get("/v1/boom", headers={"X-Request-ID": "req-boom"})
+    assert r.status_code == 500 and r.json()["request_id"] == "req-boom"
+    assert "request_id=req-boom unhandled=RuntimeError" in caplog.messages
+    assert not any("mem_alice" in m for m in caplog.messages)
