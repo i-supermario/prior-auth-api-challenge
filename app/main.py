@@ -105,5 +105,5 @@ def create_app() -> FastAPI:
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.include_router(router)
-    app.include_router(provider.router, prefix="/v1/provider", tags=["provider"])
+    app.include_router(provider.router)
     return app

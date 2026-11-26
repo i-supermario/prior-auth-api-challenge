@@ -17,7 +17,7 @@ from app.domain.audit import log_phi_access
 from app.domain.visibility import get_visible, visible_requests
 from app.errors import DomainError, ValidationFailed, field_errors_from_pydantic
 
-router = APIRouter()
+router = APIRouter(prefix="/v1/provider", tags=["provider"])
 office_only = require_role(Role.provider_office)
 
 

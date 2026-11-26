@@ -123,3 +123,11 @@ def test_phi_row_route_is_full_template(as_user, seeded):
     rid = submit(as_user, "u_maine_1")
     as_user("u_maine_1").get(f"{URL}/{rid}")
     assert phi_rows(seeded)[-1].route == "/v1/provider/requests/{request_id}"
+
+
+def test_request_log_line_has_full_route_template(as_user, seeded, caplog):
+    rid = submit(as_user, "u_maine_1")
+    with caplog.at_level("INFO", logger="priorauth"):
+        as_user("u_maine_1").get(f"{URL}/{rid}")
+    assert any("route=/v1/provider/requests/{request_id} " in m for m in caplog.messages)
+    assert not any(rid in m for m in caplog.messages)  # ids from the URL stay out of the log
