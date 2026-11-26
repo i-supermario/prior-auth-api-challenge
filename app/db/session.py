@@ -16,3 +16,13 @@ def get_db() -> Iterator[Session]:
     """FastAPI dependency: one session per HTTP request."""
     with Session(get_engine()) as session:
         yield session
+
+
+def get_attempt_session() -> Iterator[Session]:
+    """FastAPI dependency: a second session for submission_attempts.
+
+    It commits on its own, so a rejected attempt is kept even when the main transaction
+    rolls back.
+    """
+    with Session(get_engine()) as session:
+        yield session

@@ -7,6 +7,17 @@ class FieldError(BaseModel):
     message: str
 
 
+def field_errors_from_pydantic(errors: list[dict]) -> list[FieldError]:
+    """Map Pydantic error dicts to our FieldError shape; `procedures.0.units` style fields."""
+    result = []
+    for err in errors:
+        loc = [str(part) for part in err["loc"]]
+        if loc and loc[0] == "body":  # FastAPI prefixes body fields with "body"
+            loc = loc[1:]
+        result.append(FieldError(field=".".join(loc), code="INVALID_FIELD", message=err["msg"]))
+    return result
+
+
 class DomainError(Exception):
     """Base class for errors that become application/problem+json responses."""
 

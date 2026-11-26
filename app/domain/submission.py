@@ -1,13 +1,25 @@
+import hashlib
+import uuid
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.schemas.provider import ProcedureIn, SubmissionIn
-from app.db.models import Coverage, MemberPracticeLink, Practice
+from app.auth import Principal
+from app.db.models import (
+    AuthRequest,
+    Coverage,
+    MemberPracticeLink,
+    Practice,
+    RequestProcedure,
+    SubmissionAttempt,
+)
+from app.domain import audit
 from app.domain.codes import classify_procedure_code, is_valid_icd10, normalize_code
-from app.errors import FieldError
+from app.errors import Conflict, FieldError, ValidationFailed
 
 MAX_NOTE_CHARS = 10_000
 MAX_UNITS_WITHOUT_CONFIRMATION = 30
@@ -212,3 +224,137 @@ def _check_note(note: str | None) -> list[FieldError]:
             ),
         )
     ]
+
+
+def submit(
+    db: Session,
+    principal: Principal,
+    payload: SubmissionIn,
+    idempotency_key: str | None,
+    http_request_id: str,
+    now: datetime,
+) -> tuple[AuthRequest, bool]:
+    """Create a request, or return the earlier one for a replayed idempotency key.
+
+    Returns (request, created). Adds and flushes; the caller commits.
+    """
+    payload = normalize_submission(payload)
+    body_hash = hashlib.sha256(payload.model_dump_json().encode()).hexdigest()
+
+    # Checked before validation: a replay must succeed even if the rules would now fail
+    # (e.g. the date of service has since passed).
+    if idempotency_key is not None:
+        existing = find_by_idempotency_key(db, principal.practice_id, idempotency_key)
+        if existing is not None:
+            return _replay(existing, body_hash), False
+
+    practice = db.get(Practice, principal.practice_id)
+    errors = validate_submission(db, practice, payload, local_today(practice.timezone, now))
+    if errors:
+        raise ValidationFailed("VALIDATION_FAILED", "The submission has errors", errors)
+
+    auth_request = AuthRequest(
+        id=uuid.uuid4(),
+        member_id=payload.member_id,
+        practice_id=practice.id,
+        submitted_by_user_id=principal.user_id,
+        diagnosis_code=payload.diagnosis_code,
+        date_of_service=payload.date_of_service,
+        clinical_note=payload.clinical_note,
+        status="submitted",
+        submitted_at=now,
+        idempotency_key=idempotency_key,
+        idempotency_body_hash=body_hash if idempotency_key is not None else None,
+        procedures=[
+            RequestProcedure(
+                code=p.code,
+                code_system=classify_procedure_code(p.code),
+                units=p.units,
+                units_confirmed=p.units_confirmed,
+            )
+            for p in payload.procedures
+        ],
+    )
+    try:
+        # Savepoint: if another request with the same key committed between our lookup and
+        # this insert, undo only the insert and replay the winner.
+        with db.begin_nested():
+            db.add(auth_request)
+            db.flush()
+    except IntegrityError as exc:
+        if _violated_constraint(exc) != "uq_practice_idempotency_key":
+            raise
+        existing = find_by_idempotency_key(db, principal.practice_id, idempotency_key)
+        return _replay(existing, body_hash), False
+
+    audit.record(
+        db,
+        principal,
+        "submitted",
+        auth_request.id,
+        {
+            # Codes and units only: the clinical note stays out of the audit trail.
+            "procedures": [{"code": p.code, "units": p.units} for p in payload.procedures],
+            "date_of_service": payload.date_of_service.isoformat(),
+            "diagnosis_code": payload.diagnosis_code,
+            "http_request_id": http_request_id,
+        },
+    )
+    return auth_request, True
+
+
+def find_by_idempotency_key(db: Session, practice_id: str, key: str) -> AuthRequest | None:
+    return db.scalar(
+        select(AuthRequest).where(
+            AuthRequest.practice_id == practice_id, AuthRequest.idempotency_key == key
+        )
+    )
+
+
+def _replay(existing: AuthRequest, body_hash: str) -> AuthRequest:
+    if existing.idempotency_body_hash != body_hash:
+        raise Conflict(
+            "IDEMPOTENCY_KEY_REUSED",
+            "This Idempotency-Key was already used with a different body",
+            [
+                FieldError(
+                    field="Idempotency-Key",
+                    code="IDEMPOTENCY_KEY_REUSED",
+                    message=(
+                        f"Key already used for request {existing.id} with a different body. "
+                        "Use a new key for a new submission."
+                    ),
+                )
+            ],
+        )
+    return existing
+
+
+def _violated_constraint(exc: IntegrityError) -> str | None:
+    diag = getattr(exc.orig, "diag", None)
+    return getattr(diag, "constraint_name", None)
+
+
+def record_attempt(
+    db: Session,
+    principal: Principal,
+    http_request_id: str,
+    payload: dict,
+    errors: list[FieldError],
+    now: datetime,
+    auth_request_id: uuid.UUID | None = None,
+) -> SubmissionAttempt:
+    """Add a submission_attempts row. Accepted iff it is linked to a request. Never commits."""
+    attempt = SubmissionAttempt(
+        http_request_id=http_request_id,
+        practice_id=principal.practice_id,
+        user_id=principal.user_id,
+        received_at=now,
+        outcome="accepted" if auth_request_id is not None else "rejected",
+        errors=[e.model_dump() for e in errors],
+        payload=payload,
+        auth_request_id=auth_request_id,
+    )
+    db.add(attempt)
+    db.flush()
+    return attempt

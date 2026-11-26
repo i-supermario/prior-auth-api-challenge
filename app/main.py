@@ -7,8 +7,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api import provider
 from app.config import get_settings
-from app.errors import DomainError, FieldError
+from app.errors import DomainError, FieldError, field_errors_from_pydantic
 
 logger = logging.getLogger("priorauth")
 
@@ -55,12 +56,7 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException) 
 
 
 async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
-    errors = []
-    for err in exc.errors():
-        loc = [str(part) for part in err["loc"]]
-        if loc and loc[0] == "body":
-            loc = loc[1:]
-        errors.append(FieldError(field=".".join(loc), code="INVALID_FIELD", message=err["msg"]))
+    errors = field_errors_from_pydantic(exc.errors())
     return problem_response(
         request, 422, "VALIDATION_FAILED", "VALIDATION_FAILED", "Request validation failed", errors
     )
@@ -109,4 +105,5 @@ def create_app() -> FastAPI:
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.include_router(router)
+    app.include_router(provider.router, prefix="/v1/provider", tags=["provider"])
     return app

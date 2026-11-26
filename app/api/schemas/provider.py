@@ -1,4 +1,5 @@
-from datetime import date
+import uuid
+from datetime import date, datetime
 
 from pydantic import BaseModel
 
@@ -16,3 +17,26 @@ class SubmissionIn(BaseModel):
     date_of_service: date
     procedures: list[ProcedureIn]
     clinical_note: str | None = None
+
+
+# The office sees outcomes and denial codes, but not reviewer identity or rationale.
+class ProcedureOut(BaseModel):
+    id: int
+    code: str
+    code_system: str
+    units: int
+    outcome: str | None
+    denial_reason_code: str | None
+
+
+class RequestOut(BaseModel):
+    id: uuid.UUID
+    member_id: str
+    practice_id: str
+    status: str
+    diagnosis_code: str
+    date_of_service: date
+    clinical_note: str | None
+    submitted_at: datetime
+    decided_at: datetime | None
+    procedures: list[ProcedureOut]
