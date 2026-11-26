@@ -1,14 +1,19 @@
+import uuid
 from datetime import datetime
+from typing import Literal
 
-from fastapi import APIRouter, Body, Depends, Header, Request, Response
+from fastapi import APIRouter, Body, Depends, Header, Query, Request, Response
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.api.schemas.provider import RequestOut, SubmissionIn
 from app.auth import Principal, Role, require_role
 from app.clock import get_now
+from app.db.models import AuthRequest
 from app.db.session import get_attempt_session, get_db
 from app.domain import submission
+from app.domain.audit import log_phi_access
+from app.domain.visibility import get_visible, visible_requests
 from app.errors import DomainError, ValidationFailed, field_errors_from_pydantic
 
 router = APIRouter()
@@ -51,6 +56,44 @@ def submit_request(
     if not created:
         response.status_code = 200  # idempotent replay
     return RequestOut.model_validate(auth_request, from_attributes=True)
+
+
+@router.get("/requests", response_model=list[RequestOut])
+def list_requests(
+    request: Request,
+    status: Literal["submitted", "in_review", "approved", "denied", "partially_approved"]
+    | None = None,
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    principal: Principal = Depends(office_only),
+    db: Session = Depends(get_db),
+) -> list[RequestOut]:
+    query = visible_requests(principal)
+    if status:
+        query = query.where(AuthRequest.status == status)
+    rows = db.scalars(
+        query.order_by(AuthRequest.submitted_at.desc(), AuthRequest.id).limit(limit).offset(offset)
+    ).all()
+    log_phi_access(
+        db, principal, "/v1/provider/requests", request.state.request_id, [r.id for r in rows]
+    )
+    db.commit()
+    return [RequestOut.model_validate(r, from_attributes=True) for r in rows]
+
+
+@router.get("/requests/{request_id}", response_model=RequestOut)
+def get_request(
+    request_id: uuid.UUID,
+    request: Request,
+    principal: Principal = Depends(office_only),
+    db: Session = Depends(get_db),
+) -> RequestOut:
+    found = get_visible(db, principal, request_id)
+    log_phi_access(
+        db, principal, "/v1/provider/requests/{request_id}", request.state.request_id, [found.id]
+    )
+    db.commit()
+    return RequestOut.model_validate(found, from_attributes=True)
 
 
 def _parse(body: dict) -> SubmissionIn:

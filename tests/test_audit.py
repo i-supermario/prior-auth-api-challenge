@@ -56,7 +56,9 @@ def test_log_phi_access_stores_ids(seeded):
     request_id = make_request(seeded)
     log_phi_access(seeded, MAINE, "/v1/requests/{id}", "http-req-1", [request_id], [7, 8])
 
-    row = seeded.scalars(select(PhiAccessLog).where(PhiAccessLog.http_request_id == "http-req-1")).one()
+    row = seeded.scalars(
+        select(PhiAccessLog).where(PhiAccessLog.http_request_id == "http-req-1")
+    ).one()
     assert row.actor_user_id == "u_maine_1"
     assert row.actor_role == "provider_office"
     assert row.route == "/v1/requests/{id}"
@@ -67,6 +69,8 @@ def test_log_phi_access_stores_ids(seeded):
 
 def test_log_phi_access_defaults_to_empty_lists(seeded):
     log_phi_access(seeded, ADMIN, "/v1/requests", "http-req-2")
-    row = seeded.scalars(select(PhiAccessLog).where(PhiAccessLog.http_request_id == "http-req-2")).one()
+    row = seeded.scalars(
+        select(PhiAccessLog).where(PhiAccessLog.http_request_id == "http-req-2")
+    ).one()
     assert row.request_ids == []
     assert row.attempt_ids == []
