@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from app.api.schemas.reviewer import ReviewerRequestOut
 
@@ -15,6 +15,11 @@ class AdminRequestOut(ReviewerRequestOut):
 
 
 class ReassignIn(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {"reviewer_id": "rev_doc", "reason": "Needs physician review."}
+        }
+    )
     reviewer_id: str
     reason: str
 

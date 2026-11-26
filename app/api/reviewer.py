@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from app.api.deps import route_template
+from app.api.schemas.common import problems
 from app.api.schemas.reviewer import DecisionIn, ReviewerRequestOut
 from app.auth import Principal, Role, require_role
 from app.clock import get_now
@@ -22,7 +23,13 @@ def _out(found: AuthRequest) -> ReviewerRequestOut:
     return ReviewerRequestOut.model_validate(found, from_attributes=True)
 
 
-@router.get("/queue", response_model=list[ReviewerRequestOut])
+@router.get(
+    "/queue",
+    response_model=list[ReviewerRequestOut],
+    summary="List unclaimed requests",
+    description="Submitted requests waiting for a reviewer, excluding patients the reviewer treats.",
+    responses=problems(401, 403, 422),
+)
 def queue(
     request: Request,
     limit: int = Query(50, ge=1, le=100),
@@ -39,7 +46,13 @@ def queue(
     return out
 
 
-@router.post("/requests/{request_id}/claim", response_model=ReviewerRequestOut)
+@router.post(
+    "/requests/{request_id}/claim",
+    response_model=ReviewerRequestOut,
+    summary="Claim a request",
+    description="Moves the request to `in_review` and assigns it to the caller. Only one reviewer can win.",
+    responses=problems(401, 403, 404, 409, 422),
+)
 def claim_request(
     request_id: uuid.UUID,
     principal: Principal = Depends(reviewer_only),
@@ -52,7 +65,13 @@ def claim_request(
     return out
 
 
-@router.post("/requests/{request_id}/decision", response_model=ReviewerRequestOut)
+@router.post(
+    "/requests/{request_id}/decision",
+    response_model=ReviewerRequestOut,
+    summary="Decide a request",
+    description="One decision per procedure. The request becomes `approved`, `denied` or `partially_approved` and is final.",
+    responses=problems(401, 403, 404, 409, 422),
+)
 def decide_request(
     request_id: uuid.UUID,
     body: DecisionIn,
@@ -66,7 +85,13 @@ def decide_request(
     return out
 
 
-@router.get("/requests", response_model=list[ReviewerRequestOut])
+@router.get(
+    "/requests",
+    response_model=list[ReviewerRequestOut],
+    summary="List your requests",
+    description="Requests assigned to, or decided by, the caller. Newest first.",
+    responses=problems(401, 403, 422),
+)
 def list_requests(
     request: Request,
     limit: int = Query(50, ge=1, le=100),
@@ -88,7 +113,13 @@ def list_requests(
     return out
 
 
-@router.get("/requests/{request_id}", response_model=ReviewerRequestOut)
+@router.get(
+    "/requests/{request_id}",
+    response_model=ReviewerRequestOut,
+    summary="Get one request",
+    description="Returns 404 for a request the caller has not been assigned.",
+    responses=problems(401, 403, 404, 422),
+)
 def get_request(
     request_id: uuid.UUID,
     request: Request,

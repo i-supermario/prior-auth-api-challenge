@@ -4,17 +4,18 @@ import uuid
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api import admin, member, provider, reviewer
 from app.api.deps import route_template
+from app.api.schemas.common import PROBLEM_JSON
+from app.api.schemas.provider import SubmissionIn
 from app.config import get_settings
-from app.errors import DomainError, FieldError, field_errors_from_pydantic
+from app.errors import ERROR_CODES, DomainError, FieldError, field_errors_from_pydantic
 
 logger = logging.getLogger("priorauth")
-
-PROBLEM_JSON = "application/problem+json"
 
 # Codes for errors that do not come from our own DomainError classes.
 HTTP_STATUS_CODES = {
@@ -97,9 +98,73 @@ def health() -> dict:
     return {"status": "ok"}
 
 
+DESCRIPTION = (
+    "Prior-authorization API for provider offices, reviewers, members and administrators. "
+    "Partner integration guide: `docs/partner-guide.md`. Every error is "
+    "`application/problem+json`; `type` is `urn:priorauth:error:<CODE>`.\n\n"
+    "| Code | Meaning |\n|---|---|\n"
+    + "\n".join(f"| `{code}` | {text} |" for code, text in ERROR_CODES.items())
+)
+
+TAGS = [
+    {
+        "name": "provider",
+        "description": "Provider offices: submit requests, read results, poll notifications.",
+    },
+    {"name": "reviewer", "description": "Clinical reviewers: queue, claim, decide."},
+    {"name": "member", "description": "Members: read their own requests."},
+    {"name": "admin", "description": "Administrators: oversight, reassignment, audit, support."},
+]
+
+
+def add_openapi_details(app: FastAPI) -> None:
+    """Fill in what FastAPI cannot infer: the submit body (the route reads a raw dict so
+    rejected bodies can be logged) and problem+json as the only media type of error responses."""
+
+    def build() -> dict:
+        if app.openapi_schema:
+            return app.openapi_schema
+        spec = get_openapi(
+            title=app.title,
+            version=app.version,
+            description=app.description,
+            routes=app.routes,
+            tags=app.openapi_tags,
+        )
+        schemas = spec["components"]["schemas"]
+        submission_schema = SubmissionIn.model_json_schema(
+            ref_template="#/components/schemas/{model}"
+        )
+        schemas.update(submission_schema.pop("$defs", {}))
+        schemas["SubmissionIn"] = submission_schema
+        submit = spec["paths"]["/v1/provider/requests"]["post"]
+        submit["requestBody"] = {
+            "required": True,
+            "content": {
+                "application/json": {"schema": {"$ref": "#/components/schemas/SubmissionIn"}}
+            },
+        }
+        for operations in spec["paths"].values():
+            for operation in operations.values():
+                for response in operation["responses"].values():
+                    content = response.get("content", {})
+                    if PROBLEM_JSON in content:
+                        response["content"] = {PROBLEM_JSON: content["application/json"]}
+        app.openapi_schema = spec
+        return spec
+
+    app.openapi = build
+
+
 def create_app() -> FastAPI:
     logging.basicConfig(level=get_settings().LOG_LEVEL)
-    app = FastAPI(title="Prior Authorization API")
+    app = FastAPI(
+        title="Prior Authorization API",
+        version="1.0.0",
+        description=DESCRIPTION,
+        openapi_tags=TAGS,
+    )
+    add_openapi_details(app)
     app.middleware("http")(request_context_middleware)
     app.add_exception_handler(DomainError, domain_error_handler)
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)

@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.api.deps import route_template
+from app.api.schemas.common import problems
 from app.api.schemas.provider import NotificationOut, RequestOut, SubmissionIn
 from app.auth import Principal, Role, require_role
 from app.clock import get_now
@@ -21,7 +22,14 @@ router = APIRouter(prefix="/v1/provider", tags=["provider"])
 office_only = require_role(Role.provider_office)
 
 
-@router.post("/requests", status_code=201, response_model=RequestOut)
+@router.post(
+    "/requests",
+    status_code=201,
+    response_model=RequestOut,
+    summary="Submit a prior-authorization request",
+    description="Validates the whole submission and returns every error at once. Send an `Idempotency-Key` header so a retry cannot create a duplicate: the same key and body returns the original request with 200.",
+    responses=problems(401, 403, 409, 422),
+)
 def submit_request(
     request: Request,
     response: Response,
@@ -59,7 +67,13 @@ def submit_request(
     return RequestOut.model_validate(auth_request, from_attributes=True)
 
 
-@router.get("/requests", response_model=list[RequestOut])
+@router.get(
+    "/requests",
+    response_model=list[RequestOut],
+    summary="List requests for your practice",
+    description="Newest first. Filter by `status`; page with `limit` and `offset`.",
+    responses=problems(401, 403, 422),
+)
 def list_requests(
     request: Request,
     status: Literal["submitted", "in_review", "approved", "denied", "partially_approved"]
@@ -83,7 +97,13 @@ def list_requests(
     return out
 
 
-@router.get("/requests/{request_id}", response_model=RequestOut)
+@router.get(
+    "/requests/{request_id}",
+    response_model=RequestOut,
+    summary="Get one request",
+    description="Returns 404 for a request that does not exist or belongs to another practice.",
+    responses=problems(401, 403, 404, 422),
+)
 def get_request(
     request_id: uuid.UUID,
     request: Request,
@@ -108,7 +128,13 @@ def _notification_out(notification, request_status: str) -> NotificationOut:
     )
 
 
-@router.get("/notifications", response_model=list[NotificationOut])
+@router.get(
+    "/notifications",
+    response_model=list[NotificationOut],
+    summary="List decision notifications",
+    description="Oldest first. Poll with `unacknowledged=true` and acknowledge each one after you have processed it.",
+    responses=problems(401, 403, 422),
+)
 def list_notifications(
     request: Request,
     unacknowledged: bool = False,
@@ -130,7 +156,13 @@ def list_notifications(
     return out
 
 
-@router.post("/notifications/{notification_id}/ack", response_model=NotificationOut)
+@router.post(
+    "/notifications/{notification_id}/ack",
+    response_model=NotificationOut,
+    summary="Acknowledge a notification",
+    description="Idempotent: acknowledging twice keeps the first acknowledgement time.",
+    responses=problems(401, 403, 404, 422),
+)
 def acknowledge_notification(
     notification_id: int,
     principal: Principal = Depends(office_only),

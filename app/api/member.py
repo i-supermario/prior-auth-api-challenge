@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import route_template
+from app.api.schemas.common import problems
 from app.api.schemas.member import MemberProcedureOut, MemberRequestOut
 from app.auth import Principal, Role, require_role
 from app.db.models import AuthRequest, DenialReason, Practice
@@ -48,7 +49,13 @@ def _present(db: Session, rows: list[AuthRequest]) -> list[MemberRequestOut]:
     return [to_member_out(r, names[r.practice_id], labels) for r in rows]
 
 
-@router.get("/requests", response_model=list[MemberRequestOut])
+@router.get(
+    "/requests",
+    response_model=list[MemberRequestOut],
+    summary="List your requests",
+    description="Your own requests, newest first, without clinical details.",
+    responses=problems(401, 403, 422),
+)
 def list_requests(
     request: Request,
     limit: int = Query(50, ge=1, le=100),
@@ -70,7 +77,13 @@ def list_requests(
     return out
 
 
-@router.get("/requests/{request_id}", response_model=MemberRequestOut)
+@router.get(
+    "/requests/{request_id}",
+    response_model=MemberRequestOut,
+    summary="Get one of your requests",
+    description="Returns 404 for a request that is not yours.",
+    responses=problems(401, 403, 404, 422),
+)
 def get_request(
     request_id: uuid.UUID,
     request: Request,

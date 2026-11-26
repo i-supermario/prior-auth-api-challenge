@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from app.api.schemas.provider import ProcedureOut, RequestOut
 
@@ -16,6 +16,16 @@ class ReviewerRequestOut(RequestOut):
 
 
 class ProcedureDecisionIn(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "procedure_id": 101,
+                "outcome": "denied",
+                "denial_reason_code": "NOT_MEDICALLY_NECESSARY",
+                "rationale": "Criteria not met.",
+            }
+        }
+    )
     procedure_id: int
     outcome: Literal["approved", "denied"]
     denial_reason_code: str | None = None
@@ -23,4 +33,19 @@ class ProcedureDecisionIn(BaseModel):
 
 
 class DecisionIn(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "decisions": [
+                    {"procedure_id": 101, "outcome": "approved"},
+                    {
+                        "procedure_id": 102,
+                        "outcome": "denied",
+                        "denial_reason_code": "NOT_COVERED",
+                        "rationale": "Excluded under the plan.",
+                    },
+                ]
+            }
+        }
+    )
     decisions: list[ProcedureDecisionIn]

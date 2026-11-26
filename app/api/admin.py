@@ -14,6 +14,7 @@ from app.api.schemas.admin import (
     SubmissionAttemptOut,
     WorkloadOut,
 )
+from app.api.schemas.common import problems
 from app.auth import Principal, Role, require_role
 from app.clock import get_now
 from app.db.models import AuditEvent, AuthRequest
@@ -32,7 +33,13 @@ def _out(found: AuthRequest) -> AdminRequestOut:
     return AdminRequestOut.model_validate(found, from_attributes=True)
 
 
-@router.get("/requests", response_model=list[AdminRequestOut])
+@router.get(
+    "/requests",
+    response_model=list[AdminRequestOut],
+    summary="Search all requests",
+    description="Filter by status, practice, reviewer or member. Newest first.",
+    responses=problems(401, 403, 422),
+)
 def list_requests(
     request: Request,
     status: Status | None = None,
@@ -64,7 +71,13 @@ def list_requests(
     return out
 
 
-@router.get("/requests/{request_id}", response_model=AdminRequestOut)
+@router.get(
+    "/requests/{request_id}",
+    response_model=AdminRequestOut,
+    summary="Get one request",
+    description="Any request, with assignment and submitter details.",
+    responses=problems(401, 403, 404, 422),
+)
 def get_request(
     request_id: uuid.UUID,
     request: Request,
@@ -78,7 +91,13 @@ def get_request(
     return out
 
 
-@router.post("/requests/{request_id}/reassign", response_model=AdminRequestOut)
+@router.post(
+    "/requests/{request_id}/reassign",
+    response_model=AdminRequestOut,
+    summary="Reassign a request",
+    description="Only for `submitted` or `in_review` requests. A reason is required and recorded in the audit trail.",
+    responses=problems(401, 403, 404, 409, 422),
+)
 def reassign_request(
     request_id: uuid.UUID,
     body: ReassignIn,
@@ -92,7 +111,13 @@ def reassign_request(
     return out
 
 
-@router.get("/requests/{request_id}/audit", response_model=list[AuditEventOut])
+@router.get(
+    "/requests/{request_id}/audit",
+    response_model=list[AuditEventOut],
+    summary="Audit trail for a request",
+    description="Every state change, oldest first.",
+    responses=problems(401, 403, 404, 422),
+)
 def audit_trail(
     request_id: uuid.UUID,
     request: Request,
@@ -111,7 +136,13 @@ def audit_trail(
     return out
 
 
-@router.get("/submission-attempts", response_model=list[SubmissionAttemptOut])
+@router.get(
+    "/submission-attempts",
+    response_model=list[SubmissionAttemptOut],
+    summary="Find submission attempts",
+    description="Accepted and rejected submissions with their payload and errors. Look one up by the `request_id` an office quotes.",
+    responses=problems(401, 403, 422),
+)
 def submission_attempts(
     request: Request,
     http_request_id: str | None = None,
@@ -138,7 +169,13 @@ def submission_attempts(
 
 
 # No PHI here (reviewer names and counts only), so no phi_access_log row.
-@router.get("/reviewers/workload", response_model=list[WorkloadOut])
+@router.get(
+    "/reviewers/workload",
+    response_model=list[WorkloadOut],
+    summary="Reviewer workload",
+    description="Open requests per reviewer.",
+    responses=problems(401, 403),
+)
 def reviewer_workload(
     principal: Principal = Depends(admin_only),
     db: Session = Depends(get_db),

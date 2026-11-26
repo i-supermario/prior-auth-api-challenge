@@ -1,0 +1,55 @@
+from pydantic import BaseModel, ConfigDict
+
+PROBLEM_JSON = "application/problem+json"
+
+
+class ProblemFieldError(BaseModel):
+    field: str
+    code: str
+    message: str
+
+
+class Problem(BaseModel):
+    """Every error response (RFC 9457 problem+json)."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "type": "urn:priorauth:error:NOT_FOUND",
+                "title": "NOT_FOUND",
+                "status": 404,
+                "detail": "Request not found.",
+                "request_id": "4f0c5c1e9d3a4b7e8a21c6d5b0e7f913",
+                "errors": [],
+            }
+        }
+    )
+    type: str
+    title: str
+    status: int
+    detail: str
+    request_id: str
+    errors: list[ProblemFieldError]
+
+
+_DESCRIPTIONS = {
+    401: "Missing, invalid or expired bearer token (`UNAUTHENTICATED`).",
+    403: "Authenticated, but not allowed (`WRONG_ROLE`, or a reviewer rule such as `REVIEWER_CONFLICT`).",
+    404: "No such resource, or one you cannot see (`NOT_FOUND`).",
+    409: "Conflicts with current state (`IDEMPOTENCY_KEY_REUSED`, `INVALID_STATE`, `ALREADY_CLAIMED`).",
+    422: "Validation failed; `errors[]` lists every problem (`VALIDATION_FAILED`).",
+}
+
+PROBLEM_RESPONSES = {
+    status: {
+        "model": Problem,
+        "content": {PROBLEM_JSON: {}},
+        "description": text,
+    }
+    for status, text in _DESCRIPTIONS.items()
+}
+
+
+def problems(*statuses: int) -> dict:
+    """The `responses=` entry for a route: only the statuses it can actually return."""
+    return {s: PROBLEM_RESPONSES[s] for s in statuses}
