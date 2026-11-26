@@ -37,7 +37,7 @@ _DESCRIPTIONS = {
     403: "Authenticated, but not allowed (`WRONG_ROLE`, or a reviewer rule such as `REVIEWER_CONFLICT`).",
     404: "No such resource, or one you cannot see (`NOT_FOUND`).",
     409: "Conflicts with current state (`IDEMPOTENCY_KEY_REUSED`, `INVALID_STATE`, `ALREADY_CLAIMED`).",
-    422: "Validation failed; `errors[]` lists every problem (`VALIDATION_FAILED`).",
+    422: "Validation failed (`VALIDATION_FAILED`). Phase 1: shape/type errors (`INVALID_FIELD`), all together. Phase 2, once the body parses: every business-rule error, all together.",
 }
 
 PROBLEM_RESPONSES = {

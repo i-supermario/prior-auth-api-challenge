@@ -1,7 +1,8 @@
 # Prior Authorization API: partner guide
 
-For IT teams at provider groups connecting their own systems. Everything you need to
-build an integration is on this page; the interactive reference is at `/docs` (OpenAPI
+For IT teams at provider groups connecting their own systems. This page
+describes the API's behavior; base URLs and credentials are provided during onboarding
+(see Getting access). The interactive reference is at `/docs` on each environment (OpenAPI
 at `/openapi.json`). Data in every example is synthetic.
 
 - Base path: `/v1`. Health check: `GET /v1/health` (no token).
@@ -10,6 +11,7 @@ at `/openapi.json`). Data in every example is synthetic.
 
 ## Contents
 
+0. [Getting access](#getting-access)
 1. [Authentication](#1-authentication)
 2. [Request lifecycle](#2-request-lifecycle)
 3. [Submitting a request](#3-submitting-a-request)
@@ -20,11 +22,24 @@ at `/openapi.json`). Data in every example is synthetic.
 8. [Versioning](#8-versioning)
 9. [Support](#9-support)
 
+## Getting access
+
+| Item | Value |
+|---|---|
+| Sandbox base URL | `<SANDBOX_BASE_URL>` (provided during onboarding) |
+| Production base URL | `<PRODUCTION_BASE_URL>` (provided during onboarding) |
+| Support | `<SUPPORT_CONTACT>` (provided during onboarding) |
+
+- **Credentials:** one `provider_office` user per practice. A group with several practices gets one user per practice; each user sees only its own practice's requests.
+- **Tokens:** bearer JWTs (HS256, claims `sub`, `role`, `exp`) issued to you by the UM identity service during onboarding. Ask support for a new one before the old one expires.
+- **Local development only:** `python -m scripts.make_token <user_id>` mints a token against a locally seeded database. It does not work against sandbox or production.
+- **Contacting support:** send the `X-Request-ID` of the call, the time (with time zone), and your practice id. See section 9.
+
 ## 1. Authentication
 
 Send `Authorization: Bearer <token>` on every call except `/v1/health`.
 
-Our identity service issues the tokens: HS256-signed JWTs with three claims.
+Tokens are HS256-signed JWTs with three claims (issued as described in Getting access).
 
 | Claim | Meaning |
 |---|---|
@@ -94,7 +109,23 @@ Decisions are made per procedure line. A decided request never changes again.
 - The latest date is the same calendar date next year. From 29 February that is 28 February.
 - Earlier dates fail with `DATE_IN_PAST` (past services go through retro review); later ones with `DATE_TOO_FAR`.
 
-**All errors at once.** We run every rule and return every problem in one `422`, so a single round trip tells you everything to fix. Field paths use brackets for array positions: `procedures[0].units`, `procedures[1].code`.
+**Errors come in two phases.** Within each phase, every problem is returned together, never just the first. Field paths use brackets for array positions: `procedures[0].units`, `procedures[1].code`.
+
+1. **Shape and type.** The body must be a JSON object with the right fields and types. Any problems (a missing required field, `"units": "abc"`, a bad date format) come back together as `INVALID_FIELD` errors, and the business rules are not run.
+2. **Business rules.** Once the body parses, we run every rule (coverage, dates, codes, units, note length) and return all failures together.
+
+So a body with a shape error can still show rule errors after you fix it: expect at most two round trips.
+
+Phase 1 example (`422`, `errors[]` only):
+
+```json
+[
+  {"field": "member_id", "code": "INVALID_FIELD", "message": "Field required"},
+  {"field": "procedures[0].units", "code": "INVALID_FIELD", "message": "Input should be a valid integer, unable to parse string as an integer"}
+]
+```
+
+Phase 2 example is the rejection shown below.
 
 Example request:
 
@@ -137,7 +168,7 @@ Response `201`:
 }
 ```
 
-Example rejection (`422`): the date has passed, the first code has 4 digits, and 40 units were sent without confirmation. All three are reported together.
+Example phase 2 rejection (`422`): the date has passed, the first code has 4 digits, and 40 units were sent without confirmation. All three are reported together.
 
 ```json
 {
@@ -315,5 +346,6 @@ Every response carries an `X-Request-ID` header, and every error body repeats it
 
 - Send your own `X-Request-ID` (any string you can find in your logs, such as a UUID) and we use it as is. Without one we generate it.
 - Log it on your side for every call.
-- When you contact support, quote it. It lets us find the exact call, including a rejected submission and the errors it received.
+- When you contact support (`<SUPPORT_CONTACT>`), send the `X-Request-ID`, the time of the call with its time zone, and your practice id.
+- Quoting the id It lets us find the exact call, including a rejected submission and the errors it received.
 - For a `500 INTERNAL_ERROR`, the `request_id` is all we need.

@@ -27,7 +27,7 @@ office_only = require_role(Role.provider_office)
     status_code=201,
     response_model=RequestOut,
     summary="Submit a prior-authorization request",
-    description="Validates the whole submission and returns every error at once. Send an `Idempotency-Key` header so a retry cannot create a duplicate: the same key and body returns the original request with 200.",
+    description="Validates in two phases, each returning all its errors together: (1) body shape and types (`INVALID_FIELD`, including missing required fields); (2) once the body parses, every business rule. Send an `Idempotency-Key` header so a retry cannot create a duplicate: the same key and body returns the original request with 200.",
     responses=problems(401, 403, 409, 422),
 )
 def submit_request(
