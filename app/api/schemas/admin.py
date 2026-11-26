@@ -1,0 +1,47 @@
+import uuid
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel
+
+from app.api.schemas.reviewer import ReviewerRequestOut
+
+
+# Admins see everything a reviewer sees plus who submitted, who decided, and when it was assigned.
+class AdminRequestOut(ReviewerRequestOut):
+    decided_by_reviewer_id: str | None
+    submitted_by_user_id: str
+    assigned_at: datetime | None
+
+
+class ReassignIn(BaseModel):
+    reviewer_id: str
+    reason: str
+
+
+class AuditEventOut(BaseModel):
+    id: int
+    action: str
+    actor_user_id: str
+    actor_role: str
+    occurred_at: datetime
+    details: dict[str, Any]
+
+
+# Payload and errors included: support needs them to explain a rejected submission.
+class SubmissionAttemptOut(BaseModel):
+    id: int
+    http_request_id: str
+    practice_id: str
+    user_id: str
+    received_at: datetime
+    outcome: str
+    errors: list[Any]
+    payload: dict[str, Any]
+    auth_request_id: uuid.UUID | None
+
+
+class WorkloadOut(BaseModel):
+    reviewer_id: str
+    name: str
+    open_requests: int
