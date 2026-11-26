@@ -7,12 +7,12 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.api.deps import route_template
-from app.api.schemas.provider import RequestOut, SubmissionIn
+from app.api.schemas.provider import NotificationOut, RequestOut, SubmissionIn
 from app.auth import Principal, Role, require_role
 from app.clock import get_now
 from app.db.models import AuthRequest
 from app.db.session import get_attempt_session, get_db
-from app.domain import submission
+from app.domain import notifications, submission
 from app.domain.audit import log_phi_access
 from app.domain.visibility import get_visible, visible_requests
 from app.errors import DomainError, ValidationFailed, field_errors_from_pydantic
@@ -94,6 +94,52 @@ def get_request(
     log_phi_access(db, principal, route_template(request), request.state.request_id, [found.id])
     out = RequestOut.model_validate(found, from_attributes=True)
     db.commit()  # after serializing: commit expires the loaded rows
+    return out
+
+
+def _notification_out(notification, request_status: str) -> NotificationOut:
+    return NotificationOut(
+        id=notification.id,
+        kind=notification.kind,
+        request_id=notification.request_id,
+        request_status=request_status,
+        created_at=notification.created_at,
+        acknowledged_at=notification.acknowledged_at,
+    )
+
+
+@router.get("/notifications", response_model=list[NotificationOut])
+def list_notifications(
+    request: Request,
+    unacknowledged: bool = False,
+    limit: int = Query(50, ge=1, le=100),
+    principal: Principal = Depends(office_only),
+    db: Session = Depends(get_db),
+) -> list[NotificationOut]:
+    rows = notifications.list_notifications(db, principal.practice_id, unacknowledged, limit)
+    # Request ids and statuses are PHI, so reading them is logged.
+    log_phi_access(
+        db,
+        principal,
+        route_template(request),
+        request.state.request_id,
+        [n.request_id for n, _ in rows],
+    )
+    out = [_notification_out(n, status) for n, status in rows]
+    db.commit()  # after serializing: commit expires the loaded rows
+    return out
+
+
+@router.post("/notifications/{notification_id}/ack", response_model=NotificationOut)
+def acknowledge_notification(
+    notification_id: int,
+    principal: Principal = Depends(office_only),
+    db: Session = Depends(get_db),
+    now: datetime = Depends(get_now),
+) -> NotificationOut:
+    notification, status = notifications.acknowledge(db, principal, notification_id, now)
+    out = _notification_out(notification, status)
+    db.commit()
     return out
 
 

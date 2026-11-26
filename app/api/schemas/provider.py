@@ -40,3 +40,12 @@ class RequestOut(BaseModel):
     submitted_at: datetime
     decided_at: datetime | None
     procedures: list[ProcedureOut]
+
+
+class NotificationOut(BaseModel):
+    id: int
+    kind: str
+    request_id: uuid.UUID
+    request_status: str
+    created_at: datetime
+    acknowledged_at: datetime | None
