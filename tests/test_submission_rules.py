@@ -2,6 +2,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from app.api.schemas.provider import ProcedureIn, SubmissionIn
 from app.db.models import Practice
+from app.domain.codes import classify_procedure_code, is_valid_icd10
 from app.domain.submission import (
     add_one_year,
     local_today,
@@ -48,10 +49,9 @@ def test_unknown_member_looks_the_same_as_unlinked(seeded):
 
 
 def test_unlinked_member_skips_coverage_check(seeded):
-    errors = run(
-        seeded, payload(member_id="mem_frank", date_of_service=TODAY + timedelta(days=700))
-    )
-    assert "NO_ACTIVE_COVERAGE" not in codes_of(errors)
+    # mem_eve has no coverage at all and is not linked to prac_maine
+    errors = run(seeded, payload(member_id="mem_eve"))
+    assert codes_of(errors) == ["MEMBER_NOT_LINKED"]
 
 
 def test_no_coverage(seeded):
@@ -234,3 +234,13 @@ def test_all_errors_returned_together(seeded):
         "INVALID_PROCEDURE_CODE",
         "UNITS_NEED_CONFIRMATION",
     }
+
+
+def test_code_formats_are_ascii_and_anchored():
+    assert classify_procedure_code("97110") == "CPT"
+    assert classify_procedure_code("\u0669\u0667\u0661\u0661\u0031") is None  # Arabic-Indic digits
+    assert classify_procedure_code("G\u0660\u0662\u0668\u0663") is None
+    assert classify_procedure_code("97110\n") is None
+    assert classify_procedure_code("G0283\n") is None
+    assert is_valid_icd10("J45.909\n") is False
+    assert is_valid_icd10("J\u0664\u0665.909") is False
