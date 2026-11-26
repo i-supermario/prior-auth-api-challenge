@@ -347,5 +347,5 @@ Every response carries an `X-Request-ID` header, and every error body repeats it
 - Send your own `X-Request-ID` (any string you can find in your logs, such as a UUID) and we use it as is. Without one we generate it.
 - Log it on your side for every call.
 - When you contact support (`<SUPPORT_CONTACT>`), send the `X-Request-ID`, the time of the call with its time zone, and your practice id.
-- Quoting the id It lets us find the exact call, including a rejected submission and the errors it received.
+- The id lets us find the exact call, including a rejected submission and the errors it received.
 - For a `500 INTERNAL_ERROR`, the `request_id` is all we need.
