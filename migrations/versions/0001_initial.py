@@ -208,6 +208,12 @@ def upgrade() -> None:
             BEFORE UPDATE OR DELETE ON {table}
             FOR EACH ROW EXECUTE FUNCTION forbid_mutation()
         """)
+        # Row triggers do not fire on TRUNCATE, so it needs its own statement trigger.
+        op.execute(f"""
+            CREATE TRIGGER {table}_no_truncate
+            BEFORE TRUNCATE ON {table}
+            FOR EACH STATEMENT EXECUTE FUNCTION forbid_mutation()
+        """)
 
     # A decided request and its procedures are final. Because the procedure trigger looks at
     # the parent's current status, callers must update procedures BEFORE the request row.
@@ -232,6 +238,9 @@ def upgrade() -> None:
         DECLARE
             parent_status text;
         BEGIN
+            IF TG_OP = 'UPDATE' AND NEW.request_id <> OLD.request_id THEN
+                RAISE EXCEPTION 'procedure cannot move to another request';
+            END IF;
             IF TG_OP = 'INSERT' THEN
                 SELECT status INTO parent_status FROM auth_requests WHERE id = NEW.request_id;
             ELSE

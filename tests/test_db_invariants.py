@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, date, datetime
 
 import pytest
-from sqlalchemy import delete, update
+from sqlalchemy import delete, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.db.models import (
@@ -174,3 +174,30 @@ def test_decided_procedure_is_final(db, decided_request_row):
     decided_request_row.procedures[0].outcome = "approved"
     with pytest.raises(DBAPIError, match="decided request is final"):
         db.flush()
+
+
+def test_procedure_cannot_move_into_decided_request(db, request_row):
+    other = AuthRequest(
+        id=uuid.uuid4(),
+        member_id="mem_t",
+        practice_id="prac_t",
+        submitted_by_user_id="usr_office",
+        diagnosis_code="E11.9",
+        date_of_service=date(2026, 12, 1),
+        status="approved",
+        decided_at=datetime(2026, 11, 25, tzinfo=UTC),
+        decided_by_reviewer_id="rev_t",
+        idempotency_key="key-2",
+    )
+    db.add(other)
+    db.flush()
+    with pytest.raises(DBAPIError, match="cannot move"):
+        db.execute(update(RequestProcedure).values(request_id=other.id))
+    db.rollback()
+
+
+@pytest.mark.parametrize("table", ["audit_events", "phi_access_log"])
+def test_append_only_tables_cannot_be_truncated(db, table):
+    with pytest.raises(DBAPIError, match="append-only table"):
+        db.execute(text(f"TRUNCATE {table} CASCADE"))
+    db.rollback()
