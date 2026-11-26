@@ -34,8 +34,9 @@ def queue(
     log_phi_access(
         db, principal, route_template(request), request.state.request_id, [r.id for r in rows]
     )
+    out = [_out(r) for r in rows]  # before commit: commit expires the loaded rows
     db.commit()
-    return [_out(r) for r in rows]
+    return out
 
 
 @router.post("/requests/{request_id}/claim", response_model=ReviewerRequestOut)
@@ -46,8 +47,9 @@ def claim_request(
     now: datetime = Depends(get_now),
 ) -> ReviewerRequestOut:
     found = review.claim(db, principal, request_id, now)
+    out = _out(found)  # before commit: commit expires the loaded rows
     db.commit()
-    return _out(found)
+    return out
 
 
 @router.post("/requests/{request_id}/decision", response_model=ReviewerRequestOut)
@@ -59,8 +61,9 @@ def decide_request(
     now: datetime = Depends(get_now),
 ) -> ReviewerRequestOut:
     found = review.decide(db, principal, request_id, body, now)
+    out = _out(found)  # before commit: commit expires the loaded rows
     db.commit()
-    return _out(found)
+    return out
 
 
 @router.get("/requests", response_model=list[ReviewerRequestOut])
@@ -80,8 +83,9 @@ def list_requests(
     log_phi_access(
         db, principal, route_template(request), request.state.request_id, [r.id for r in rows]
     )
+    out = [_out(r) for r in rows]  # before commit: commit expires the loaded rows
     db.commit()
-    return [_out(r) for r in rows]
+    return out
 
 
 @router.get("/requests/{request_id}", response_model=ReviewerRequestOut)
@@ -93,5 +97,6 @@ def get_request(
 ) -> ReviewerRequestOut:
     found = get_visible(db, principal, request_id)
     log_phi_access(db, principal, route_template(request), request.state.request_id, [found.id])
+    out = _out(found)  # before commit: commit expires the loaded rows
     db.commit()
-    return _out(found)
+    return out

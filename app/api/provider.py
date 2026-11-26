@@ -78,8 +78,9 @@ def list_requests(
     log_phi_access(
         db, principal, route_template(request), request.state.request_id, [r.id for r in rows]
     )
-    db.commit()
-    return [RequestOut.model_validate(r, from_attributes=True) for r in rows]
+    out = [RequestOut.model_validate(r, from_attributes=True) for r in rows]
+    db.commit()  # after serializing: commit expires the loaded rows
+    return out
 
 
 @router.get("/requests/{request_id}", response_model=RequestOut)
@@ -91,8 +92,9 @@ def get_request(
 ) -> RequestOut:
     found = get_visible(db, principal, request_id)
     log_phi_access(db, principal, route_template(request), request.state.request_id, [found.id])
-    db.commit()
-    return RequestOut.model_validate(found, from_attributes=True)
+    out = RequestOut.model_validate(found, from_attributes=True)
+    db.commit()  # after serializing: commit expires the loaded rows
+    return out
 
 
 def _parse(body: dict) -> SubmissionIn:

@@ -1,4 +1,4 @@
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 
 from app.db.models import PhiAccessLog
 
@@ -110,3 +110,28 @@ def test_member_reads_log_phi_access(as_user, seeded):
 
 def test_non_member_role_cannot_use_member_routes(as_user, seeded):
     assert as_user("u_maine_1").get(MEMBER).status_code == 403
+
+
+def count_statements(db, call):
+    seen = []
+    engine = db.get_bind()
+
+    def listener(conn, cursor, statement, *args):
+        seen.append(statement)
+
+    event.listen(engine, "before_cursor_execute", listener)
+    try:
+        call()
+    finally:
+        event.remove(engine, "before_cursor_execute", listener)
+    return len(seen)
+
+
+def test_member_list_query_count_does_not_grow_with_rows(as_user, seeded):
+    alice = as_user("u_alice")
+    submit(as_user, "u_maine_1", "mem_alice")
+    one = count_statements(seeded, lambda: alice.get(MEMBER))
+    submit(as_user, "u_maine_1", "mem_alice")
+    submit(as_user, "u_maine_1", "mem_alice")
+    three = count_statements(seeded, lambda: alice.get(MEMBER))
+    assert three == one

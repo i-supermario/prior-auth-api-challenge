@@ -65,8 +65,9 @@ def list_requests(
     log_phi_access(
         db, principal, route_template(request), request.state.request_id, [r.id for r in rows]
     )
-    db.commit()
-    return _present(db, list(rows))
+    out = _present(db, list(rows))
+    db.commit()  # after building the response: commit expires the loaded rows
+    return out
 
 
 @router.get("/requests/{request_id}", response_model=MemberRequestOut)
@@ -78,5 +79,6 @@ def get_request(
 ) -> MemberRequestOut:
     found = get_visible(db, principal, request_id)
     log_phi_access(db, principal, route_template(request), request.state.request_id, [found.id])
-    db.commit()
-    return _present(db, [found])[0]
+    out = _present(db, [found])[0]
+    db.commit()  # after building the response: commit expires the loaded rows
+    return out
