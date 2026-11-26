@@ -15,6 +15,7 @@ dependencies = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: real commits across threads (deselect with -m \"not slow\")"]
 filterwarnings = [
     # Starlette's TestClient warns that httpx is deprecated in favour of httpx2.
     # Ignore only that message until we switch clients.

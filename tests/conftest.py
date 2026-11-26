@@ -22,18 +22,30 @@ def client():
     return TestClient(create_app())
 
 
+def reset_schema() -> None:
+    """Drop and rebuild the test schema: append-only tables cannot be truncated."""
+    config = Config(str(Path(__file__).parent.parent / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", get_settings().TEST_DATABASE_URL)
+    command.downgrade(config, "base")
+    command.upgrade(config, "head")
+
+
 @pytest.fixture(scope="session")
 def migrated_engine():
     """Engine for TEST_DATABASE_URL with the schema at `head`. Built once per test run."""
-    url = get_settings().TEST_DATABASE_URL
-    config = Config(str(Path(__file__).parent.parent / "alembic.ini"))
-    config.set_main_option("sqlalchemy.url", url)
-    # Start from an empty schema: append-only tables cannot be truncated between runs.
-    command.downgrade(config, "base")
-    command.upgrade(config, "head")
-    engine = create_engine(url)
+    reset_schema()
+    engine = create_engine(get_settings().TEST_DATABASE_URL)
     yield engine
     engine.dispose()
+
+
+@pytest.fixture
+def committing_engine(migrated_engine):
+    """For tests that must really commit. Rebuilds the schema afterwards so later tests
+    don't see the committed rows."""
+    yield migrated_engine
+    migrated_engine.dispose()  # drop pooled connections before DROP TABLE
+    reset_schema()
 
 
 @pytest.fixture
