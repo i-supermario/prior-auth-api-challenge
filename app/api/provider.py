@@ -55,12 +55,9 @@ def submit_request(
         attempt_db.commit()
         raise
 
+    # Same transaction as the request: both are committed, or neither.
+    submission.record_attempt(db, principal, http_request_id, body, [], now, auth_request.id)
     db.commit()
-    # After the main commit, so the attempt can point at a request that really exists.
-    submission.record_attempt(
-        attempt_db, principal, http_request_id, body, [], now, auth_request.id
-    )
-    attempt_db.commit()
 
     if not created:
         response.status_code = 200  # idempotent replay
@@ -176,11 +173,11 @@ def acknowledge_notification(
 
 
 def _parse(body: dict) -> SubmissionIn:
+    errors = submission.nul_errors(body)
     try:
-        return SubmissionIn.model_validate(body)
+        payload = SubmissionIn.model_validate(body)
     except ValidationError as exc:
-        raise ValidationFailed(
-            "VALIDATION_FAILED",
-            "Request validation failed",
-            field_errors_from_pydantic(exc.errors()),
-        ) from None
+        errors += field_errors_from_pydantic(exc.errors())
+    if errors:
+        raise ValidationFailed("VALIDATION_FAILED", "Request validation failed", errors)
+    return payload

@@ -355,10 +355,40 @@ def record_attempt(
         user_id=principal.user_id,
         received_at=now,
         outcome="accepted" if auth_request_id is not None else "rejected",
-        errors=[e.model_dump() for e in errors],
-        payload=payload,
+        errors=strip_nul([e.model_dump() for e in errors]),
+        payload=strip_nul(payload),
         auth_request_id=auth_request_id,
     )
     db.add(attempt)
     db.flush()
     return attempt
+
+
+# Postgres text and jsonb cannot hold the NUL character, so it is rejected on input and
+# removed from what we store about a rejected attempt.
+def nul_errors(value, field: str = "") -> list[FieldError]:
+    """An INVALID_FIELD error for every string (key or value) containing NUL, anywhere in the body."""
+    if isinstance(value, str):
+        if "\x00" not in value:
+            return []
+        message = "Must not contain the NUL character."
+        return [FieldError(field=field, code="INVALID_FIELD", message=message)]
+    if isinstance(value, list):
+        return [e for i, item in enumerate(value) for e in nul_errors(item, f"{field}[{i}]")]
+    if isinstance(value, dict):
+        errors = []
+        for key, item in value.items():
+            path = f"{field}.{key}" if field else key
+            errors += nul_errors(key, path) + nul_errors(item, path)
+        return errors
+    return []
+
+
+def strip_nul(value):
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, list):
+        return [strip_nul(item) for item in value]
+    if isinstance(value, dict):
+        return {strip_nul(key): strip_nul(item) for key, item in value.items()}
+    return value

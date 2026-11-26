@@ -216,3 +216,65 @@ def test_concurrent_insert_with_same_key_replays(seeded, frozen_now, monkeypatch
     assert len(calls) == 2
     assert len(seeded.scalars(select(RequestProcedure)).all()) == 1
     assert len(audit_events(seeded)) == 1
+
+
+def test_nul_in_unknown_field_422_and_attempt_stored_without_nul(as_user, seeded, frozen_now):
+    r = as_user("u_maine_1").post(URL, json=body(external_ref="x\u0000y"))
+    assert r.status_code == 422, r.text
+    assert ("external_ref", "INVALID_FIELD") in [
+        (e["field"], e["code"]) for e in r.json()["errors"]
+    ]
+    [attempt] = attempts(seeded)
+    assert attempt.outcome == "rejected"
+    assert attempt.payload["external_ref"] == "xy"
+    assert seeded.scalars(select(AuthRequest)).all() == []
+
+
+def test_nul_in_clinical_note_and_nested_field_422(as_user, seeded, frozen_now):
+    bad = body(clinical_note="a\u0000b", procedures=[{"code": "971\u000010", "units": 4}])
+    r = as_user("u_maine_1").post(URL, json=bad)
+    assert r.status_code == 422, r.text
+    fields = {e["field"] for e in r.json()["errors"] if e["code"] == "INVALID_FIELD"}
+    assert {"clinical_note", "procedures[0].code"} <= fields
+    assert len(attempts(seeded)) == 1
+
+
+def test_request_and_accepted_attempt_commit_together(committing_engine, monkeypatch):
+    """If writing the accepted attempt fails, the request must not be committed either."""
+    from datetime import UTC, date, datetime
+
+    from fastapi.testclient import TestClient
+    from sqlalchemy.orm import Session
+
+    from app.clock import get_now
+    from app.db.session import get_attempt_session, get_db
+    from app.main import create_app
+    from scripts.make_token import make_token
+    from scripts.seed import seed
+
+    with Session(committing_engine) as s:
+        seed(s, date(2026, 11, 25))
+        s.commit()
+
+    def session():
+        with Session(committing_engine) as s:
+            yield s
+
+    real_record = submission.record_attempt
+
+    def fail_accepted(db, principal, http_request_id, payload, errors, now, auth_request_id=None):
+        if auth_request_id is not None:
+            raise RuntimeError("attempt write failed")
+        return real_record(db, principal, http_request_id, payload, errors, now)
+
+    monkeypatch.setattr(submission, "record_attempt", fail_accepted)
+    app = create_app()
+    app.dependency_overrides[get_db] = session
+    app.dependency_overrides[get_attempt_session] = session
+    app.dependency_overrides[get_now] = lambda: datetime(2026, 11, 25, 18, 0, tzinfo=UTC)
+    token = make_token("u_maine_1", "provider_office")
+    client = TestClient(app, raise_server_exceptions=False)
+    r = client.post(URL, json=VALID_ALICE, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 500
+    with Session(committing_engine) as s:
+        assert s.scalars(select(AuthRequest)).all() == []
