@@ -6,6 +6,7 @@ from fastapi import APIRouter, Body, Depends, Header, Query, Request, Response
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from app.api.deps import route_template
 from app.api.schemas.provider import RequestOut, SubmissionIn
 from app.auth import Principal, Role, require_role
 from app.clock import get_now
@@ -75,7 +76,7 @@ def list_requests(
         query.order_by(AuthRequest.submitted_at.desc(), AuthRequest.id).limit(limit).offset(offset)
     ).all()
     log_phi_access(
-        db, principal, "/v1/provider/requests", request.state.request_id, [r.id for r in rows]
+        db, principal, route_template(request), request.state.request_id, [r.id for r in rows]
     )
     db.commit()
     return [RequestOut.model_validate(r, from_attributes=True) for r in rows]
@@ -89,9 +90,7 @@ def get_request(
     db: Session = Depends(get_db),
 ) -> RequestOut:
     found = get_visible(db, principal, request_id)
-    log_phi_access(
-        db, principal, "/v1/provider/requests/{request_id}", request.state.request_id, [found.id]
-    )
+    log_phi_access(db, principal, route_template(request), request.state.request_id, [found.id])
     db.commit()
     return RequestOut.model_validate(found, from_attributes=True)
 

@@ -3,7 +3,7 @@ import uuid
 from sqlalchemy import select
 
 from app.auth import Principal, Role
-from app.db.models import PhiAccessLog
+from app.db.models import AuthRequest, PhiAccessLog, Reviewer
 from app.domain.visibility import visible_requests
 
 URL = "/v1/provider/requests"
@@ -86,3 +86,40 @@ def test_visible_requests_by_role(as_user, seeded):
     assert count(Principal("m", Role.member, "mem_dan", None, None)) == 0
     assert count(Principal("r", Role.reviewer, None, None, "rev_x")) == 0
     assert count(Principal("x", "weird", None, None, None)) == 0  # unknown role: nothing
+
+
+def count(db, p):
+    return len(db.scalars(visible_requests(p)).all())
+
+
+def test_missing_identifying_id_sees_nothing(as_user, seeded):
+    submit(as_user, "u_maine_1")  # its assigned/decided reviewer columns are NULL
+    assert count(seeded, Principal("m", Role.member, None, None, None)) == 0
+    assert count(seeded, Principal("o", Role.provider_office, None, None, None)) == 0
+    assert count(seeded, Principal("r", Role.reviewer, None, None, None)) == 0
+
+
+def test_reviewer_sees_assigned_and_decided_only(as_user, seeded):
+    assigned = submit(as_user, "u_maine_1")
+    decided = submit(as_user, "u_maine_1")
+    other = submit(as_user, "u_maine_1")
+    reviewers = seeded.scalars(select(Reviewer.id).order_by(Reviewer.id)).all()
+    rev_a, rev_b = reviewers[0], reviewers[1]
+    seeded.get(AuthRequest, uuid.UUID(assigned)).assigned_reviewer_id = rev_a
+    seeded.get(AuthRequest, uuid.UUID(decided)).decided_by_reviewer_id = rev_a
+    seeded.flush()
+
+    def ids(reviewer_id):
+        p = Principal("r", Role.reviewer, None, None, reviewer_id)
+        return {str(r.id) for r in seeded.scalars(visible_requests(p))}
+
+    assert ids(rev_a) == {assigned, decided}
+    assert other not in ids(rev_a)
+    assert ids(rev_b) == set()
+    assert ids(None) == set()
+
+
+def test_phi_row_route_is_full_template(as_user, seeded):
+    rid = submit(as_user, "u_maine_1")
+    as_user("u_maine_1").get(f"{URL}/{rid}")
+    assert phi_rows(seeded)[-1].route == "/v1/provider/requests/{request_id}"

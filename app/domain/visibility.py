@@ -11,12 +11,13 @@ from app.errors import NotFound
 def visible_requests(principal: Principal) -> Select[tuple[AuthRequest]]:
     """Every read of auth_requests goes through this, so one place decides who sees what."""
     query = select(AuthRequest).options(selectinload(AuthRequest.procedures))
+    # `col == None` compiles to IS NULL and would match unassigned rows, so a missing id sees nothing.
     match principal.role:
-        case Role.member:
+        case Role.member if principal.member_id is not None:
             return query.where(AuthRequest.member_id == principal.member_id)
-        case Role.provider_office:
+        case Role.provider_office if principal.practice_id is not None:
             return query.where(AuthRequest.practice_id == principal.practice_id)
-        case Role.reviewer:
+        case Role.reviewer if principal.reviewer_id is not None:
             return query.where(
                 or_(
                     AuthRequest.assigned_reviewer_id == principal.reviewer_id,
@@ -26,7 +27,7 @@ def visible_requests(principal: Principal) -> Select[tuple[AuthRequest]]:
         case Role.admin:
             return query
         case _:
-            return query.where(false())  # unknown role sees nothing
+            return query.where(false())  # unknown role or missing id sees nothing
 
 
 def get_visible(db: Session, principal: Principal, request_id: uuid.UUID) -> AuthRequest:

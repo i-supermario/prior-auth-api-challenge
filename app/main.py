@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api import provider
+from app.api.deps import route_template
 from app.config import get_settings
 from app.errors import DomainError, FieldError, field_errors_from_pydantic
 
@@ -76,12 +77,11 @@ async def request_context_middleware(request: Request, call_next):
         )
     response.headers["X-Request-ID"] = request_id
 
-    route = request.scope.get("route")
     logger.info(
         "request_id=%s method=%s route=%s status=%s user_id=%s duration_ms=%.1f",
         request_id,
         request.method,
-        route.path if route else "unmatched",
+        route_template(request),
         response.status_code,
         getattr(request.state, "user_id", "-"),
         (time.perf_counter() - start) * 1000,
