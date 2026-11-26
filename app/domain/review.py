@@ -149,12 +149,17 @@ def decide(
     if errors:
         raise ValidationFailed("VALIDATION_FAILED", "The decision has errors", errors)
 
-    # Lock the row and re-read status: a concurrent decision waits here, then sees it decided.
-    locked_status = db.scalar(
-        select(AuthRequest.status).where(AuthRequest.id == request_id).with_for_update()
-    )
+    # Lock the row and re-read what was checked above: a concurrent decision or reassignment
+    # waits here, then is seen. `found` may be stale, so the checks use the locked values.
+    locked_status, locked_reviewer_id = db.execute(
+        select(AuthRequest.status, AuthRequest.assigned_reviewer_id)
+        .where(AuthRequest.id == request_id)
+        .with_for_update()
+    ).one()
     if locked_status != "in_review":
         raise Conflict("INVALID_STATE", "Only a request in review can be decided.")
+    if locked_reviewer_id != principal.reviewer_id:
+        raise Forbidden("NOT_ASSIGNEE", "Only the assigned reviewer can decide this request.")
 
     by_id = {p.id: p for p in found.procedures}
     for line in body.decisions:

@@ -265,3 +265,43 @@ def test_failed_decision_leaves_no_partial_state(as_user, seeded):
     assert [x.outcome for x in rows] == [None, None]
     assert decided_events(seeded, rid) == []
     assert seeded.scalars(select(Notification)).all() == []
+
+
+def test_reassigned_away_reviewer_cannot_decide(as_user, seeded):
+    rid, p = claimed_request(as_user)
+    r = as_user("u_admin").post(
+        f"/v1/admin/requests/{rid}/reassign", json={"reviewer_id": "rev_doc", "reason": "Balance"}
+    )
+    assert r.status_code == 200, r.text
+    assert decide(as_user, rid, [approve(p["97110"]), approve(p["97140"])]).status_code == 404
+    assert decided_events(seeded, rid) == []
+
+
+def test_reassignment_between_load_and_lock_is_caught(as_user, seeded, frozen_now, monkeypatch):
+    """Simulates the race: the row is reassigned after decide() loaded it but before the lock.
+    A Core update bypasses the identity map, so the loaded object still says rev_nurse."""
+    from sqlalchemy import update
+
+    rid, p = claimed_request(as_user)
+    real_errors = review._decision_errors
+
+    def reassign_meanwhile(db, found, body):
+        db.execute(
+            update(AuthRequest.__table__)
+            .where(AuthRequest.__table__.c.id == uuid.UUID(rid))
+            .values(assigned_reviewer_id="rev_doc")
+        )
+        return real_errors(db, found, body)
+
+    monkeypatch.setattr(review, "_decision_errors", reassign_meanwhile)
+    nurse = Principal("u_rev_nurse", Role.reviewer, None, None, "rev_nurse")
+    with pytest.raises(Forbidden) as exc:
+        review.decide(
+            seeded,
+            nurse,
+            uuid.UUID(rid),
+            body(approve(p["97110"]), approve(p["97140"])),
+            frozen_now.value,
+        )
+    assert exc.value.code == "NOT_ASSIGNEE"
+    assert decided_events(seeded, rid) == []
