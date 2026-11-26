@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api import provider, reviewer
+from app.api import member, provider, reviewer
 from app.api.deps import route_template
 from app.config import get_settings
 from app.errors import DomainError, FieldError, field_errors_from_pydantic
@@ -107,4 +107,5 @@ def create_app() -> FastAPI:
     app.include_router(router)
     app.include_router(provider.router)
     app.include_router(reviewer.router)
+    app.include_router(member.router)
     return app
