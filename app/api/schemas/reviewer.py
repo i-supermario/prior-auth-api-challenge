@@ -1,3 +1,7 @@
+from typing import Literal
+
+from pydantic import BaseModel
+
 from app.api.schemas.provider import ProcedureOut, RequestOut
 
 
@@ -9,3 +13,14 @@ class ReviewerProcedureOut(ProcedureOut):
 class ReviewerRequestOut(RequestOut):
     assigned_reviewer_id: str | None
     procedures: list[ReviewerProcedureOut]
+
+
+class ProcedureDecisionIn(BaseModel):
+    procedure_id: int
+    outcome: Literal["approved", "denied"]
+    denial_reason_code: str | None = None
+    rationale: str | None = None
+
+
+class DecisionIn(BaseModel):
+    decisions: list[ProcedureDecisionIn]

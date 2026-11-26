@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from app.api.deps import route_template
-from app.api.schemas.reviewer import ReviewerRequestOut
+from app.api.schemas.reviewer import DecisionIn, ReviewerRequestOut
 from app.auth import Principal, Role, require_role
 from app.clock import get_now
 from app.db.models import AuthRequest
@@ -46,6 +46,19 @@ def claim_request(
     now: datetime = Depends(get_now),
 ) -> ReviewerRequestOut:
     found = review.claim(db, principal, request_id, now)
+    db.commit()
+    return _out(found)
+
+
+@router.post("/requests/{request_id}/decision", response_model=ReviewerRequestOut)
+def decide_request(
+    request_id: uuid.UUID,
+    body: DecisionIn,
+    principal: Principal = Depends(reviewer_only),
+    db: Session = Depends(get_db),
+    now: datetime = Depends(get_now),
+) -> ReviewerRequestOut:
+    found = review.decide(db, principal, request_id, body, now)
     db.commit()
     return _out(found)
 
