@@ -1,3 +1,4 @@
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -7,8 +8,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from app.clock import get_now
 from app.config import get_settings
+from app.db.models import User
+from app.db.session import get_db
 from app.main import create_app
+from scripts.make_token import make_token
+from scripts.seed import seed
 
 
 @pytest.fixture
@@ -43,3 +49,36 @@ def db(migrated_engine):
     session.close()
     outer.rollback()
     connection.close()
+
+
+@pytest.fixture
+def seeded(db):
+    seed(db, date(2026, 11, 25))
+    return db
+
+
+class FrozenNow:
+    """Tests can change `.value` mid-test; the get_now override returns the current value."""
+
+    def __init__(self):
+        self.value = datetime(2026, 11, 25, 18, 0, tzinfo=UTC)
+
+
+@pytest.fixture
+def frozen_now():
+    return FrozenNow()
+
+
+@pytest.fixture
+def as_user(seeded, frozen_now):
+    """Factory: as_user("u_alice") -> TestClient sending that user's bearer token."""
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: seeded
+    app.dependency_overrides[get_now] = lambda: frozen_now.value
+
+    def make(user_id: str) -> TestClient:
+        role = seeded.get(User, user_id).role
+        token = make_token(user_id, role)
+        return TestClient(app, headers={"Authorization": f"Bearer {token}"})
+
+    return make

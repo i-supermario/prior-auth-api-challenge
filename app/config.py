@@ -7,8 +7,10 @@ class Settings(BaseSettings):
     """All configuration comes from environment variables (see .env.example)."""
 
     DATABASE_URL: str = "postgresql+psycopg://priorauth:priorauth@localhost:5432/priorauth"
-    TEST_DATABASE_URL: str = "postgresql+psycopg://priorauth:priorauth@localhost:5432/priorauth_test"
-    JWT_SECRET: str = "dev-only-change-me"
+    TEST_DATABASE_URL: str = (
+        "postgresql+psycopg://priorauth:priorauth@localhost:5432/priorauth_test"
+    )
+    JWT_SECRET: str = "dev-only-change-me-not-for-production-use"
     LOG_LEVEL: str = "INFO"
 
 
