@@ -12,7 +12,7 @@ from app.api.schemas.provider import NotificationOut, RequestOut, SubmissionIn
 from app.auth import Principal, Role, require_role
 from app.clock import get_now
 from app.db.models import AuthRequest
-from app.db.session import get_attempt_session, get_db
+from app.db.session import get_db
 from app.domain import notifications, submission
 from app.domain.audit import log_phi_access
 from app.domain.visibility import get_visible, visible_requests
@@ -40,7 +40,6 @@ def submit_request(
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     principal: Principal = Depends(office_only),
     db: Session = Depends(get_db),
-    attempt_db: Session = Depends(get_attempt_session),
     now: datetime = Depends(get_now),
 ) -> RequestOut:
     http_request_id = request.state.request_id
@@ -51,8 +50,8 @@ def submit_request(
         )
     except DomainError as exc:
         db.rollback()  # nothing from a rejected submission is kept, so its key stays free
-        submission.record_attempt(attempt_db, principal, http_request_id, body, exc.errors, now)
-        attempt_db.commit()
+        submission.record_attempt(db, principal, http_request_id, body, exc.errors, now)
+        db.commit()
         raise
 
     # Same transaction as the request: both are committed, or neither.

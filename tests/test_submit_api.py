@@ -247,7 +247,7 @@ def test_request_and_accepted_attempt_commit_together(committing_engine, monkeyp
     from sqlalchemy.orm import Session
 
     from app.clock import get_now
-    from app.db.session import get_attempt_session, get_db
+    from app.db.session import get_db
     from app.main import create_app
     from scripts.make_token import make_token
     from scripts.seed import seed
@@ -270,7 +270,6 @@ def test_request_and_accepted_attempt_commit_together(committing_engine, monkeyp
     monkeypatch.setattr(submission, "record_attempt", fail_accepted)
     app = create_app()
     app.dependency_overrides[get_db] = session
-    app.dependency_overrides[get_attempt_session] = session
     app.dependency_overrides[get_now] = lambda: datetime(2026, 11, 25, 18, 0, tzinfo=UTC)
     token = make_token("u_maine_1", "provider_office")
     client = TestClient(app, raise_server_exceptions=False)

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.clock import get_now
 from app.config import get_settings
 from app.db.models import User
-from app.db.session import get_attempt_session, get_db
+from app.db.session import get_db
 from app.main import create_app
 from scripts.make_token import make_token
 from scripts.seed import seed
@@ -93,7 +93,6 @@ def as_user(seeded, frozen_now):
     """Factory: as_user("u_alice") -> TestClient sending that user's bearer token."""
     app = create_app()
     app.dependency_overrides[get_db] = lambda: seeded
-    app.dependency_overrides[get_attempt_session] = lambda: seeded
     app.dependency_overrides[get_now] = lambda: frozen_now.value
 
     def make(user_id: str) -> TestClient:
