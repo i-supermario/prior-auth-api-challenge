@@ -41,14 +41,14 @@ def test_queue_logs_one_phi_row_with_returned_ids(as_user, seeded):
 
 
 def test_queue_hides_conflicted_requests_from_rev_smith(as_user, seeded):
-    alice = submit(as_user, "u_maine_1")  # mem_alice is linked to prac_maine, prov_smith's practice
+    alice = submit(as_user, "u_maine_1")  # mem_alice is linked to prac_maine, rev_smith's practice
     bob = submit(as_user, "u_denver_1", "mem_bob")
     assert queue_ids(as_user, "u_rev_smith") == [bob]
     assert alice in queue_ids(as_user, "u_rev_nurse")
 
 
 def test_queue_conflict_via_any_linked_practice(as_user, seeded):
-    # Submitted in Hawaii, but Dan is also linked to Maine, where prov_smith works.
+    # Submitted in Hawaii, but Dan is also linked to Maine, where rev_smith practises.
     hawaii = submit(as_user, "u_hawaii_1", "mem_dan")
     assert hawaii not in queue_ids(as_user, "u_rev_smith")
     assert hawaii in queue_ids(as_user, "u_rev_doc")
@@ -68,7 +68,7 @@ def test_queue_and_is_conflicted_agree(as_user, seeded):
         for r in queued:
             assert (r.id in in_queue) is not is_conflicted(seeded, reviewer_id, r.member_id)
     assert is_conflicted(seeded, "rev_smith", "mem_alice")
-    assert not is_conflicted(seeded, "rev_nurse", "mem_alice")  # no provider_id
+    assert not is_conflicted(seeded, "rev_nurse", "mem_alice")  # no practice_id
 
 
 def test_claim_moves_to_in_review_and_audits(as_user, seeded, frozen_now):

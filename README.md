@@ -45,7 +45,7 @@ More: [curl walkthrough](docs/walkthrough.md) · [architecture, limitations, AWS
 3. **Over 30 units is a soft rule:** rejected unless that line sends `units_confirmed: true`. Hard limits are 1 to 999.
 4. **Code validation is format-only** (CPT, HCPCS, ICD-10), because licensed code sets aren't available.
 5. **"Tell them exactly what to fix":** every error names the field (`procedures[0].units`), a stable code, and the fix. All errors come back at once.
-6. **Conflict of interest is conservative:** a reviewer who works at any practice linked to the patient can't review them. Checked at queue, claim, decision and reassignment.
+6. **Conflict of interest is conservative:** a reviewer whose own practice is linked to the patient can't review them, even if they never saw that patient. Checked at queue, claim, decision and reassignment.
 7. **Claims are atomic;** only admins reassign. The previous reviewer then loses access.
 8. **Members never see** the clinical note, rationale, internal reason code or reviewer. They get a plain-language denial category.
 9. **Offices see their practice's requests,** not only their own user's.
@@ -60,6 +60,8 @@ More: [curl walkthrough](docs/walkthrough.md) · [architecture, limitations, AWS
 18. **An unknown member** gets the same error as a member at another practice.
 19. **A denial needs a reason code** from a fixed list; rationale is optional and internal.
 20. **Identity** is a stand-in JWT (`sub`, `role`, `exp`); the database is the source of truth for role.
+21. **A provider is an office or hospital; a practice is a doctor's practice.** A provider has many practices; each practice belongs to exactly one provider. Office users (role `provider_office`) belong to a practice. A reviewer who also sees patients is linked to their practice, which drives the conflict check.
+22. **One role per user.** A person who is both a doctor and a reviewer has two accounts. Roles are checked in one place (`require_role`), so moving to multiple roles or permissions later changes `get_principal`, not the endpoints.
 
 ## How I used AI
 

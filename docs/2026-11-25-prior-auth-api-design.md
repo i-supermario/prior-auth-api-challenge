@@ -101,12 +101,13 @@ parameters.
 
 Seeded (no management endpoints):
 - `members(id, name, dob)`
-- `practices(id, name, timezone)` — IANA tz, e.g. `America/New_York`, `Pacific/Honolulu`
-- `providers(id, name, npi)` and `practice_providers(practice_id, provider_id)`
+- `providers(id, name)` — an office or hospital; owns one or more practices
+- `practices(id, name, timezone, provider_id)` — a doctor's practice, belonging to
+  exactly one provider; IANA tz, e.g. `America/New_York`, `Pacific/Honolulu`
 - `member_practice_links(member_id, practice_id)` — the patient–practice links
 - `coverages(id, member_id, start_date, end_date nullable)` — inclusive dates
-- `reviewers(id, name, credential, provider_id nullable)` — a reviewing
-  physician who also practices has a provider_id
+- `reviewers(id, name, credential, practice_id nullable)` — a reviewing
+  physician who also sees patients has their practice_id
 - `users(id, role, member_id, practice_id, reviewer_id)` — CHECK exactly the
   affiliation matching the role is set
 - `denial_reasons(code, member_label, description)` — fixed list, e.g.
@@ -203,10 +204,10 @@ own transaction (so a rejected attempt is still recorded). Errors use
   `decided_by_reviewer_id`, writes the audit event and a notification, all in one
   transaction.
 
-**Conflict rule (decision):** a reviewer with a `provider_id` is conflicted on a
-member if that provider belongs to any practice linked to the member. This is
-deliberately conservative (it excludes colleagues' patients at the same
-practice) because the requirement is "never". It is checked on queue listing,
+**Conflict rule (decision):** a reviewer with a `practice_id` is conflicted on a
+member if that practice is linked to the member. This is deliberately
+conservative (it excludes every patient of the practice, not only ones the
+reviewer saw) because the requirement is "never". It is checked on queue listing,
 on claim, and on admin reassignment.
 
 ## 9. Who sees what
@@ -295,7 +296,7 @@ transition.
 
 ## 16. Seed data
 
-Synthetic only: ~3 practices (Maine, Colorado, Hawaii timezones), ~6 providers,
+Synthetic only: ~3 practices (Maine, Colorado, Hawaii timezones) under 2 providers,
 ~8 members with varied coverage (active, ended, future-starting), links incl. a
 member linked to two practices, 3 reviewers (one is a practicing physician
 linked to a practice to exercise the conflict rule), 1 admin, users for each.

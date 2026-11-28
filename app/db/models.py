@@ -24,24 +24,22 @@ class Member(Base):
     dob: Mapped[date]
 
 
+class Provider(Base):
+    """An office or hospital. Owns one or more practices."""
+
+    __tablename__ = "providers"
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+
+
 class Practice(Base):
+    """A doctor's or clinician's practice. Belongs to exactly one provider."""
+
     __tablename__ = "practices"
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     name: Mapped[str] = mapped_column(Text)
     timezone: Mapped[str] = mapped_column(Text)
-
-
-class Provider(Base):
-    __tablename__ = "providers"
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    name: Mapped[str] = mapped_column(Text)
-    npi: Mapped[str] = mapped_column(Text)
-
-
-class PracticeProvider(Base):
-    __tablename__ = "practice_providers"
-    practice_id: Mapped[str] = mapped_column(ForeignKey("practices.id"), primary_key=True)
-    provider_id: Mapped[str] = mapped_column(ForeignKey("providers.id"), primary_key=True)
+    provider_id: Mapped[str] = mapped_column(ForeignKey("providers.id"))
 
 
 class MemberPracticeLink(Base):
@@ -63,7 +61,8 @@ class Reviewer(Base):
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     name: Mapped[str] = mapped_column(Text)
     credential: Mapped[str] = mapped_column(Text)
-    provider_id: Mapped[str | None] = mapped_column(ForeignKey("providers.id"))
+    # Set when the reviewer also sees patients; drives the conflict-of-interest check.
+    practice_id: Mapped[str | None] = mapped_column(ForeignKey("practices.id"))
 
 
 class User(Base):

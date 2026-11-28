@@ -117,7 +117,7 @@ def test_unknown_route_is_problem_json(client):
 **Interfaces:**
 - Produces:
   - `get_db() -> Iterator[Session]`.
-  - ORM classes `Member, Practice, Provider, PracticeProvider, MemberPracticeLink, Coverage, Reviewer, User, DenialReason, AuthRequest, RequestProcedure, AuditEvent, PhiAccessLog, SubmissionAttempt, Notification`, with columns exactly as in spec §6. Additional columns: `auth_requests.idempotency_body_hash text`, `notifications.acknowledged_at` (in place of `delivered_at`), and `request_procedures.code_system` inferred by the code (Task 5).
+  - ORM classes `Member, Practice, Provider, MemberPracticeLink, Coverage, Reviewer, User, DenialReason, AuthRequest, RequestProcedure, AuditEvent, PhiAccessLog, SubmissionAttempt, Notification`, with columns exactly as in spec §6. Additional columns: `auth_requests.idempotency_body_hash text`, `notifications.acknowledged_at` (in place of `delivered_at`), and `request_procedures.code_system` inferred by the code (Task 5).
   - `AuthRequest.procedures: list[RequestProcedure]` (ordered by id).
   - Fixture `db`: one Session per test, bound to a connection with an outer transaction that is rolled back after the test (`join_transaction_mode="create_savepoint"`). Alembic runs `upgrade head` once per test session against `TEST_DATABASE_URL`.
 - Migration DDL must include:
@@ -346,7 +346,7 @@ def test_malformed_json_422_problem(...): field == "procedures.0.units" for unit
 
 **Interfaces:**
 - Produces:
-  - `is_conflicted(db: Session, reviewer_id: str, member_id: str) -> bool`: true if the reviewer's `provider_id` is in `practice_providers` for any practice in `member_practice_links` for that member.
+  - `is_conflicted(db: Session, reviewer_id: str, member_id: str) -> bool`: true if the reviewer's `practice_id` is in `member_practice_links` for that member.
   - `list_queue(db: Session, reviewer_id: str, limit: int, offset: int) -> list[AuthRequest]`: status `submitted`, ordered by `submitted_at`, conflicted requests excluded in SQL.
   - `claim(db: Session, principal: Principal, request_id: UUID, now: datetime) -> AuthRequest`. It checks the conflict first and raises `Forbidden(code="REVIEWER_CONFLICT")`. It then runs an atomic `UPDATE auth_requests SET status='in_review', assigned_reviewer_id=:r, assigned_at=:now WHERE id=:id AND status='submitted' RETURNING id`; zero rows means `NotFound` if the request doesn't exist, otherwise `Conflict(code="ALREADY_CLAIMED")`. It writes audit `claimed`.
   - `schemas.reviewer.ReviewerRequestOut` = `RequestOut` fields plus `assigned_reviewer_id` and per-procedure `rationale`.

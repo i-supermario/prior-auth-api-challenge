@@ -26,21 +26,16 @@ def upgrade() -> None:
         sa.Column("dob", sa.Date, nullable=False),
     )
     op.create_table(
+        "providers",
+        sa.Column("id", sa.Text, primary_key=True),
+        sa.Column("name", sa.Text, nullable=False),
+    )
+    op.create_table(
         "practices",
         sa.Column("id", sa.Text, primary_key=True),
         sa.Column("name", sa.Text, nullable=False),
         sa.Column("timezone", sa.Text, nullable=False),
-    )
-    op.create_table(
-        "providers",
-        sa.Column("id", sa.Text, primary_key=True),
-        sa.Column("name", sa.Text, nullable=False),
-        sa.Column("npi", sa.Text, nullable=False),
-    )
-    op.create_table(
-        "practice_providers",
-        sa.Column("practice_id", sa.Text, sa.ForeignKey("practices.id"), primary_key=True),
-        sa.Column("provider_id", sa.Text, sa.ForeignKey("providers.id"), primary_key=True),
+        sa.Column("provider_id", sa.Text, sa.ForeignKey("providers.id"), nullable=False),
     )
     op.create_table(
         "member_practice_links",
@@ -60,7 +55,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Text, primary_key=True),
         sa.Column("name", sa.Text, nullable=False),
         sa.Column("credential", sa.Text, nullable=False),
-        sa.Column("provider_id", sa.Text, sa.ForeignKey("providers.id")),
+        sa.Column("practice_id", sa.Text, sa.ForeignKey("practices.id")),
     )
     op.create_table(
         "users",
@@ -274,9 +269,8 @@ def downgrade() -> None:
         "reviewers",
         "coverages",
         "member_practice_links",
-        "practice_providers",
-        "providers",
         "practices",
+        "providers",
         "members",
     ):
         op.drop_table(table)

@@ -11,7 +11,6 @@ from app.db.models import (
     DenialReason,
     MemberPracticeLink,
     Notification,
-    PracticeProvider,
     Reviewer,
 )
 from app.domain import audit
@@ -22,15 +21,14 @@ RATIONALE_MAX = 10_000
 
 
 def _conflict_exists(reviewer_id: str, member_id) -> Exists:
-    """Reviewer's provider works at a practice the member is linked to.
+    """Reviewer's own practice is linked to the member.
 
     `member_id` is a value (is_conflicted) or a column (list_queue). Both use this one
-    expression, so they must agree. A reviewer with no provider_id never matches (NULL = x).
+    expression, so they must agree. A reviewer with no practice_id never matches (NULL = x).
     """
     return (
-        select(PracticeProvider)
-        .join(Reviewer, Reviewer.provider_id == PracticeProvider.provider_id)
-        .join(MemberPracticeLink, MemberPracticeLink.practice_id == PracticeProvider.practice_id)
+        select(MemberPracticeLink)
+        .join(Reviewer, Reviewer.practice_id == MemberPracticeLink.practice_id)
         .where(Reviewer.id == reviewer_id, MemberPracticeLink.member_id == member_id)
         .exists()
     )

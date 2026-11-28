@@ -10,6 +10,7 @@ from app.db.models import (
     AuthRequest,
     Member,
     Practice,
+    Provider,
     RequestProcedure,
     Reviewer,
     User,
@@ -19,10 +20,14 @@ from app.db.models import (
 @pytest.fixture
 def request_row(db):
     """A plain `submitted` request with one procedure, plus a reviewer to assign/decide with."""
+    db.add(Provider(id="prov_t", name="Test Hospital"))
+    db.flush()
     db.add_all(
         [
             Member(id="mem_t", name="Test Member", dob=date(1980, 1, 1)),
-            Practice(id="prac_t", name="Test Practice", timezone="America/New_York"),
+            Practice(
+                id="prac_t", name="Test Practice", timezone="America/New_York", provider_id="prov_t"
+            ),
             Reviewer(id="rev_t", name="Dr Test", credential="MD"),
         ]
     )

@@ -32,31 +32,34 @@ def seed(db: Session, today: date) -> None:
 
     upsert(
         db,
-        m.Practice,
-        [
-            {"id": "prac_maine", "name": "Maine Family Clinic", "timezone": "America/New_York"},
-            {"id": "prac_denver", "name": "Denver Health Partners", "timezone": "America/Denver"},
-            {"id": "prac_hawaii", "name": "Aloha Medical Group", "timezone": "Pacific/Honolulu"},
-        ],
-    )
-    upsert(
-        db,
         m.Provider,
         [
-            {"id": "prov_smith", "name": "Dr. Smith", "npi": "1000000001"},
-            {"id": "prov_lee", "name": "Dr. Lee", "npi": "1000000002"},
-            {"id": "prov_kai", "name": "Dr. Kai", "npi": "1000000003"},
-            {"id": "prov_ortiz", "name": "Dr. Ortiz", "npi": "1000000004"},
+            {"id": "prov_coastal", "name": "Coastal Health System"},
+            {"id": "prov_rockies", "name": "Rocky Mountain Hospital"},
         ],
     )
     upsert(
         db,
-        m.PracticeProvider,
+        m.Practice,
         [
-            {"practice_id": "prac_maine", "provider_id": "prov_smith"},
-            {"practice_id": "prac_maine", "provider_id": "prov_lee"},
-            {"practice_id": "prac_hawaii", "provider_id": "prov_kai"},
-            {"practice_id": "prac_denver", "provider_id": "prov_ortiz"},
+            {
+                "id": "prac_maine",
+                "name": "Maine Family Clinic",
+                "timezone": "America/New_York",
+                "provider_id": "prov_coastal",
+            },
+            {
+                "id": "prac_denver",
+                "name": "Denver Health Partners",
+                "timezone": "America/Denver",
+                "provider_id": "prov_rockies",
+            },
+            {
+                "id": "prac_hawaii",
+                "name": "Aloha Medical Group",
+                "timezone": "Pacific/Honolulu",
+                "provider_id": "prov_coastal",
+            },
         ],
     )
     upsert(
@@ -114,13 +117,13 @@ def seed(db: Session, today: date) -> None:
         db,
         m.Reviewer,
         [
-            {"id": "rev_nurse", "name": "Nora Nurse", "credential": "RN", "provider_id": None},
-            {"id": "rev_doc", "name": "Dr. Dana Doc", "credential": "MD", "provider_id": None},
+            {"id": "rev_nurse", "name": "Nora Nurse", "credential": "RN", "practice_id": None},
+            {"id": "rev_doc", "name": "Dr. Dana Doc", "credential": "MD", "practice_id": None},
             {
                 "id": "rev_smith",
                 "name": "Dr. Smith",
                 "credential": "MD",
-                "provider_id": "prov_smith",
+                "practice_id": "prac_maine",  # also sees patients here
             },
         ],
     )
