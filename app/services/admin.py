@@ -4,7 +4,8 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.auth import CurrentUser
+from app.auth import CurrentUserDep
+from app.clock import NowDep
 from app.db.models import (
     AuditAction,
     AuditEvent,
@@ -13,10 +14,11 @@ from app.db.models import (
     Reviewer,
     SubmissionAttempt,
 )
+from app.db.session import SessionDep
 from app.errors import Conflict, FieldError, Forbidden, NotFound, ValidationFailed
+from app.request_context import RequestContextDep
 from app.services import audit
 from app.services.audit import log_phi_access
-from app.services.context import RequestContext
 from app.services.review import has_conflict_of_interest
 from app.services.visibility import get_visible_request
 
@@ -59,7 +61,11 @@ class AdminService:
     """Operations work: reassignment, audit trail, support lookups and workload."""
 
     def __init__(
-        self, db: Session, current_user: CurrentUser, now: datetime, context: RequestContext
+        self,
+        db: SessionDep,
+        current_user: CurrentUserDep,
+        now: NowDep,
+        context: RequestContextDep,
     ):
         self.db = db
         self.current_user = current_user

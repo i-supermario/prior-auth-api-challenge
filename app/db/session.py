@@ -1,22 +1,24 @@
 from collections.abc import Iterator
-from functools import lru_cache
+from typing import Annotated
 
-from sqlalchemy import Engine, create_engine
+from fastapi import Depends
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 
-
-@lru_cache
-def get_engine() -> Engine:
-    return create_engine(get_settings().DATABASE_URL, pool_pre_ping=True)
+# One engine (connection pool) per process, created at import and disposed on app shutdown.
+engine = create_engine(get_settings().DATABASE_URL, pool_pre_ping=True)
 
 
 def get_db() -> Iterator[Session]:
-    """FastAPI dependency: one session per HTTP request.
+    """One session per HTTP request, closed (and rolled back if uncommitted) when it ends.
 
     expire_on_commit=False: services commit, then routes build the response from the same
     objects, so they must stay loaded after the commit.
     """
-    with Session(get_engine(), expire_on_commit=False) as session:
+    with Session(engine, expire_on_commit=False) as session:
         yield session
+
+
+SessionDep = Annotated[Session, Depends(get_db)]

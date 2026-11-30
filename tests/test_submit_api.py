@@ -4,9 +4,9 @@ from sqlalchemy import select
 
 from app.auth import CurrentUser, Role
 from app.db.models import AuditEvent, PriorAuthRequest, RequestProcedure, SubmissionAttempt
+from app.request_context import RequestContext
 from app.schemas.office import SubmissionIn
 from app.services import submission
-from app.services.context import RequestContext
 from app.services.submission import SubmissionService
 
 URL = "/v1/office/requests"

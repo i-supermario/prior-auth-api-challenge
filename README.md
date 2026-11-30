@@ -43,15 +43,17 @@ More: [curl walkthrough](docs/walkthrough.md) · [architecture, limitations, AWS
 ```
 app/api/        routes: HTTP only (params, status codes, response models). Each router
                 checks the role once (APIRouter dependencies); each route asks for one
-                service by type (e.g. `service: ReviewServiceDep`, built in api/deps.py)
-                and makes one call.
+                service, e.g. `service: Annotated[ReviewService, Depends()]`, and makes
+                one call.
 app/services/   business rules. One class per area (SubmissionService, ReviewService,
-                RequestReadService, NotificationService, AdminService). A service gets its
-                DB session, current user, clock and request context in its constructor,
-                does the whole unit of work, and commits. No FastAPI imports.
+                RequestReadService, NotificationService, AdminService). FastAPI builds
+                each from its constructor's dependencies (SessionDep, CurrentUserDep,
+                NowDep, RequestContextDep), and it does the whole unit of work and commits.
+                Tests can also construct a service directly with plain values.
 app/schemas/    request and response models, shared by both layers.
-app/db/         SQLAlchemy models (the data layer) and the session. No repository layer:
-                SQLAlchemy already is one.
+app/db/         SQLAlchemy models (the data layer) and the session: one engine (connection
+                pool) per process; `get_db` yields one session per request. No repository
+                layer: SQLAlchemy already is one.
 migrations/     the schema, including the CHECK constraints and triggers that enforce the
                 compliance rules even if app code is wrong.
 ```

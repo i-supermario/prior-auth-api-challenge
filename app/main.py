@@ -1,6 +1,7 @@
 """Builds the FastAPI app: routers, error handlers, middleware and API docs."""
 
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
 from fastapi.exceptions import RequestValidationError
@@ -11,6 +12,7 @@ from app.api import admin, member, office, reviewer
 from app.api.errors import domain_error_handler, http_exception_handler, validation_error_handler
 from app.api.middleware import request_context_middleware
 from app.config import get_settings
+from app.db.session import engine
 from app.errors import DomainError
 from app.schemas.office import SubmissionIn
 
@@ -66,9 +68,16 @@ def document_submit_body(app: FastAPI) -> None:
     app.openapi = build
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    yield
+    engine.dispose()  # close pooled connections on shutdown
+
+
 def create_app() -> FastAPI:
     logging.basicConfig(level=get_settings().LOG_LEVEL)
     app = FastAPI(
+        lifespan=lifespan,
         title="Prior Authorization API",
         version="1.0.0",
         description=DESCRIPTION,

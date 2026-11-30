@@ -2,10 +2,11 @@
 
 import uuid
 from datetime import datetime
+from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
-from app.api.deps import AdminServiceDep, PageDep, RequestReadsDep
+from app.api.paging import PageDep
 from app.auth import admin_only
 from app.db.models import AuditEvent, PriorAuthRequest, RequestStatus, SubmissionAttempt
 from app.schemas.admin import (
@@ -16,6 +17,8 @@ from app.schemas.admin import (
     SubmissionAttemptOut,
 )
 from app.schemas.common import error_responses
+from app.services.admin import AdminService
+from app.services.request_reads import RequestReadService
 
 router = APIRouter(prefix="/v1/admin", tags=["admin"], dependencies=[Depends(admin_only)])
 
@@ -29,7 +32,7 @@ router = APIRouter(prefix="/v1/admin", tags=["admin"], dependencies=[Depends(adm
 )
 def list_requests(
     page: PageDep,
-    service: RequestReadsDep,
+    service: Annotated[RequestReadService, Depends()],
     status: RequestStatus | None = None,
     practice_id: str | None = None,
     reviewer_id: str | None = None,
@@ -54,7 +57,7 @@ def list_requests(
 )
 def get_request(
     request_id: uuid.UUID,
-    service: RequestReadsDep,
+    service: Annotated[RequestReadService, Depends()],
 ) -> PriorAuthRequest:
     return service.get_request(request_id)
 
@@ -69,7 +72,7 @@ def get_request(
 def reassign_request(
     request_id: uuid.UUID,
     body: ReassignmentIn,
-    service: AdminServiceDep,
+    service: Annotated[AdminService, Depends()],
 ) -> PriorAuthRequest:
     return service.reassign(request_id, body.reviewer_id, body.reason)
 
@@ -83,7 +86,7 @@ def reassign_request(
 )
 def audit_trail(
     request_id: uuid.UUID,
-    service: AdminServiceDep,
+    service: Annotated[AdminService, Depends()],
 ) -> list[AuditEvent]:
     return service.audit_trail(request_id)
 
@@ -97,7 +100,7 @@ def audit_trail(
 )
 def submission_attempts(
     page: PageDep,
-    service: AdminServiceDep,
+    service: Annotated[AdminService, Depends()],
     http_request_id: str | None = None,
     practice_id: str | None = None,
     user_id: str | None = None,
@@ -123,7 +126,7 @@ def submission_attempts(
     responses=error_responses(401, 403),
 )
 def reviewer_workload(
-    service: AdminServiceDep,
+    service: Annotated[AdminService, Depends()],
 ) -> list[ReviewerWorkloadOut]:
     return [
         ReviewerWorkloadOut(reviewer_id=r.id, name=r.name, open_requests=n)

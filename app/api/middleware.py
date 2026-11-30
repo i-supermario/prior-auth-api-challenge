@@ -7,7 +7,7 @@ import uuid
 from fastapi import Request
 
 from app.api.errors import problem_response
-from app.api.routing import route_template
+from app.request_context import route_template
 
 logger = logging.getLogger("priorauth")
 

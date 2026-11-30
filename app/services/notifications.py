@@ -1,21 +1,24 @@
-from datetime import datetime
-
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
-from app.auth import CurrentUser
+from app.auth import CurrentUserDep
+from app.clock import NowDep
 from app.db.models import AuditAction, Notification, PriorAuthRequest
+from app.db.session import SessionDep
 from app.errors import NotFound
+from app.request_context import RequestContextDep
 from app.services import audit
 from app.services.audit import log_phi_access
-from app.services.context import RequestContext
 
 
 class NotificationService:
     """Decision notifications for one office user's practice."""
 
     def __init__(
-        self, db: Session, current_user: CurrentUser, now: datetime, context: RequestContext
+        self,
+        db: SessionDep,
+        current_user: CurrentUserDep,
+        now: NowDep,
+        context: RequestContextDep,
     ):
         self.db = db
         self.current_user = current_user

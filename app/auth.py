@@ -1,14 +1,14 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Annotated
 
 import jwt
 from fastapi import Depends, Request
-from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db.models import User
-from app.db.session import get_db
+from app.db.session import SessionDep
 from app.errors import Forbidden, Unauthenticated
 
 
@@ -28,7 +28,7 @@ class CurrentUser:
     reviewer_id: str | None
 
 
-def get_current_user(request: Request, db: Session = Depends(get_db)) -> CurrentUser:
+def get_current_user(request: Request, db: SessionDep) -> CurrentUser:
     """Identify the caller from a bearer token. The DB is the source of truth for the role."""
     header = request.headers.get("Authorization", "")
     scheme, _, token = header.partition(" ")
@@ -60,6 +60,8 @@ def require_role(*roles: Role) -> Callable[..., CurrentUser]:
 
     return dependency
 
+
+CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
 
 office_only = require_role(Role.office)
 reviewer_only = require_role(Role.reviewer)

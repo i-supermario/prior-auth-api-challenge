@@ -12,9 +12,9 @@ from app.db.models import (
     RequestProcedure,
 )
 from app.errors import Conflict, Forbidden
+from app.request_context import RequestContext
 from app.schemas.reviewer import DecisionIn
 from app.services import review
-from app.services.context import RequestContext
 
 SUBMIT = "/v1/office/requests"
 REQUESTS = "/v1/reviewer/requests"

@@ -8,7 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth import CurrentUser
+from app.auth import CurrentUserDep
+from app.clock import NowDep
 from app.db.models import (
     AuditAction,
     Coverage,
@@ -19,6 +20,7 @@ from app.db.models import (
     RequestStatus,
     SubmissionAttempt,
 )
+from app.db.session import SessionDep
 from app.errors import (
     Conflict,
     DomainError,
@@ -26,9 +28,9 @@ from app.errors import (
     ValidationFailed,
     field_errors_from_pydantic,
 )
+from app.request_context import RequestContextDep
 from app.schemas.office import ProcedureIn, SubmissionIn
 from app.services import audit
-from app.services.context import RequestContext
 from app.services.medical_codes import classify_procedure_code, is_valid_icd10, normalize_code
 
 MAX_NOTE_CHARS = 10_000
@@ -285,7 +287,11 @@ class SubmissionService:
     """Submitting prior-auth requests on behalf of one office user."""
 
     def __init__(
-        self, db: Session, current_user: CurrentUser, now: datetime, context: RequestContext
+        self,
+        db: SessionDep,
+        current_user: CurrentUserDep,
+        now: NowDep,
+        context: RequestContextDep,
     ):
         self.db = db
         self.current_user = current_user

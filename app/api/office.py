@@ -1,14 +1,18 @@
 """HTTP routes for provider office users. Business rules live in app/services."""
 
 import uuid
+from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, Header, Response
 
-from app.api.deps import NotificationServiceDep, PageDep, RequestReadsDep, SubmissionServiceDep
+from app.api.paging import PageDep
 from app.auth import office_only
 from app.db.models import Notification, PriorAuthRequest, RequestStatus
 from app.schemas.common import error_responses
 from app.schemas.office import NotificationOut, OfficeRequestOut
+from app.services.notifications import NotificationService
+from app.services.request_reads import RequestReadService
+from app.services.submission import SubmissionService
 
 router = APIRouter(prefix="/v1/office", tags=["office"], dependencies=[Depends(office_only)])
 
@@ -21,7 +25,7 @@ router = APIRouter(prefix="/v1/office", tags=["office"], dependencies=[Depends(o
     responses=error_responses(401, 403, 409, 422),
 )
 def submit_request(
-    service: SubmissionServiceDep,
+    service: Annotated[SubmissionService, Depends()],
     response: Response,
     body: dict = Body(...),  # raw dict: the service validates it, so rejections are recorded
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
@@ -41,7 +45,7 @@ def submit_request(
 )
 def list_requests(
     page: PageDep,
-    service: RequestReadsDep,
+    service: Annotated[RequestReadService, Depends()],
     status: RequestStatus | None = None,
 ) -> list[PriorAuthRequest]:
     return service.list_requests(status=status, limit=page.limit, offset=page.offset)
@@ -56,7 +60,7 @@ def list_requests(
 )
 def get_request(
     request_id: uuid.UUID,
-    service: RequestReadsDep,
+    service: Annotated[RequestReadService, Depends()],
 ) -> PriorAuthRequest:
     return service.get_request(request_id)
 
@@ -70,7 +74,7 @@ def get_request(
 )
 def list_notifications(
     page: PageDep,
-    service: NotificationServiceDep,
+    service: Annotated[NotificationService, Depends()],
     unacknowledged: bool = False,
 ) -> list[NotificationOut]:
     rows = service.list_notifications(
@@ -88,7 +92,7 @@ def list_notifications(
 )
 def acknowledge_notification(
     notification_id: int,
-    service: NotificationServiceDep,
+    service: Annotated[NotificationService, Depends()],
 ) -> NotificationOut:
     notification, status = service.acknowledge(notification_id)
     return to_notification_out(notification, status)

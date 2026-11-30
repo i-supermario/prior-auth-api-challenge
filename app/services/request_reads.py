@@ -1,18 +1,17 @@
 import uuid
 
-from sqlalchemy.orm import Session
-
-from app.auth import CurrentUser
+from app.auth import CurrentUserDep
 from app.db.models import PriorAuthRequest, RequestStatus
+from app.db.session import SessionDep
+from app.request_context import RequestContextDep
 from app.services.audit import log_phi_access
-from app.services.context import RequestContext
 from app.services.visibility import get_visible_request, visible_requests_query
 
 
 class RequestReadService:
     """Reading prior-auth requests as one user. Every read is logged as PHI access."""
 
-    def __init__(self, db: Session, current_user: CurrentUser, context: RequestContext):
+    def __init__(self, db: SessionDep, current_user: CurrentUserDep, context: RequestContextDep):
         self.db = db
         self.current_user = current_user
         self.context = context

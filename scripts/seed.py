@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db import models as m
-from app.db.session import get_engine
+from app.db.session import engine
 
 
 def upsert(db: Session, model, rows: list[dict]) -> None:
@@ -181,7 +181,7 @@ def seed(db: Session, today: date) -> None:
 
 
 if __name__ == "__main__":
-    with Session(get_engine()) as session:
+    with Session(engine) as session:
         seed(session, date.today())
         session.commit()
     print("seeded")

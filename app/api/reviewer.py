@@ -1,14 +1,17 @@
 """HTTP routes for clinical reviewers. Business rules live in app/services."""
 
 import uuid
+from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
-from app.api.deps import PageDep, RequestReadsDep, ReviewServiceDep
+from app.api.paging import PageDep
 from app.auth import reviewer_only
 from app.db.models import PriorAuthRequest
 from app.schemas.common import error_responses
 from app.schemas.reviewer import DecisionIn, ReviewerRequestOut
+from app.services.request_reads import RequestReadService
+from app.services.review import ReviewService
 
 router = APIRouter(prefix="/v1/reviewer", tags=["reviewer"], dependencies=[Depends(reviewer_only)])
 
@@ -22,7 +25,7 @@ router = APIRouter(prefix="/v1/reviewer", tags=["reviewer"], dependencies=[Depen
 )
 def queue(
     page: PageDep,
-    service: ReviewServiceDep,
+    service: Annotated[ReviewService, Depends()],
 ) -> list[PriorAuthRequest]:
     return service.list_queue(limit=page.limit, offset=page.offset)
 
@@ -36,7 +39,7 @@ def queue(
 )
 def claim_request(
     request_id: uuid.UUID,
-    service: ReviewServiceDep,
+    service: Annotated[ReviewService, Depends()],
 ) -> PriorAuthRequest:
     return service.claim(request_id)
 
@@ -51,7 +54,7 @@ def claim_request(
 def decide_request(
     request_id: uuid.UUID,
     body: DecisionIn,
-    service: ReviewServiceDep,
+    service: Annotated[ReviewService, Depends()],
 ) -> PriorAuthRequest:
     return service.decide(request_id, body)
 
@@ -65,7 +68,7 @@ def decide_request(
 )
 def list_requests(
     page: PageDep,
-    service: RequestReadsDep,
+    service: Annotated[RequestReadService, Depends()],
 ) -> list[PriorAuthRequest]:
     return service.list_requests(limit=page.limit, offset=page.offset)
 
@@ -79,6 +82,6 @@ def list_requests(
 )
 def get_request(
     request_id: uuid.UUID,
-    service: RequestReadsDep,
+    service: Annotated[RequestReadService, Depends()],
 ) -> PriorAuthRequest:
     return service.get_request(request_id)

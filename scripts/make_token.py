@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db.models import User
-from app.db.session import get_engine
+from app.db.session import engine
 
 
 def make_token(user_id: str, role: str, hours: int = 24) -> str:
@@ -21,7 +21,7 @@ if __name__ == "__main__":
     parser.add_argument("user_id")
     parser.add_argument("--hours", type=int, default=24)
     args = parser.parse_args()
-    with Session(get_engine()) as session:
+    with Session(engine) as session:
         user = session.get(User, args.user_id)
     if user is None:
         raise SystemExit(f"unknown user: {args.user_id}")
