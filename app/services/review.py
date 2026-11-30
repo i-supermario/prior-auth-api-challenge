@@ -19,10 +19,8 @@ from app.db.models import (
 )
 from app.db.session import SessionDep
 from app.errors import Conflict, FieldError, Forbidden, NotFound, ValidationFailed
-from app.request_context import RequestContextDep
 from app.schemas.reviewer import DecisionIn
-from app.services import audit
-from app.services.audit import log_phi_access
+from app.services.audit import AuditServiceDep
 from app.services.visibility import get_visible_request
 
 RATIONALE_MAX = 10_000
@@ -136,12 +134,12 @@ class ReviewService:
         db: SessionDep,
         current_user: CurrentUserDep,
         now: NowDep,
-        context: RequestContextDep,
+        audit: AuditServiceDep,
     ):
         self.db = db
         self.current_user = current_user
         self.now = now
-        self.context = context
+        self.audit = audit
 
     def list_queue(self, *, limit: int, offset: int) -> list[PriorAuthRequest]:
         """Unclaimed requests, oldest first, without patients this reviewer treats.
@@ -162,7 +160,7 @@ class ReviewService:
                 .offset(offset)
             )
         )
-        log_phi_access(self.db, self.current_user, self.context, [r.id for r in rows])
+        self.audit.log_phi_access([r.id for r in rows])
         self.db.commit()
         return rows
 
@@ -197,9 +195,7 @@ class ReviewService:
         if claimed is None:
             raise Conflict("This request has already been claimed.", code="ALREADY_CLAIMED")
 
-        audit.record_event(
-            db,
-            self.current_user,
+        self.audit.record_event(
             AuditAction.claimed,
             request_id,
             {"assigned_reviewer_id": reviewer_id},
@@ -255,9 +251,7 @@ class ReviewService:
             }
             for p in found.procedures
         ]
-        audit.record_event(
-            db, self.current_user, AuditAction.decided, request_id, {"outcomes": outcomes}
-        )
+        self.audit.record_event(AuditAction.decided, request_id, {"outcomes": outcomes})
         db.add(Notification(practice_id=found.practice_id, request_id=request_id, kind="decision"))
         db.commit()
         return found

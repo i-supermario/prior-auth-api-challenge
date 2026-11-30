@@ -9,9 +9,7 @@ from app.clock import NowDep
 from app.db.models import AuditAction, Notification
 from app.db.session import SessionDep
 from app.errors import NotFound
-from app.request_context import RequestContextDep
-from app.services import audit
-from app.services.audit import log_phi_access
+from app.services.audit import AuditServiceDep
 
 
 class NotificationService:
@@ -22,12 +20,12 @@ class NotificationService:
         db: SessionDep,
         current_user: CurrentUserDep,
         now: NowDep,
-        context: RequestContextDep,
+        audit: AuditServiceDep,
     ):
         self.db = db
         self.current_user = current_user
         self.now = now
-        self.context = context
+        self.audit = audit
 
     def list_notifications(
         self, *, unacknowledged: bool, limit: int, offset: int
@@ -48,7 +46,7 @@ class NotificationService:
                 query.order_by(Notification.created_at, Notification.id).limit(limit).offset(offset)
             )
         )
-        log_phi_access(self.db, self.current_user, self.context, [n.request_id for n in rows])
+        self.audit.log_phi_access([n.request_id for n in rows])
         self.db.commit()
         return rows
 
@@ -68,9 +66,7 @@ class NotificationService:
             raise NotFound("Notification not found.")
         if notification.acknowledged_at is None:
             notification.acknowledged_at = self.now
-            audit.record_event(
-                self.db,
-                self.current_user,
+            self.audit.record_event(
                 AuditAction.notification_acknowledged,
                 notification.request_id,
                 {"notification_id": notification.id},

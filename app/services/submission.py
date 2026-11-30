@@ -32,7 +32,7 @@ from app.errors import (
 )
 from app.request_context import RequestContextDep
 from app.schemas.office import ProcedureIn, SubmissionIn
-from app.services import audit
+from app.services.audit import AuditServiceDep
 from app.services.medical_codes import classify_procedure_code, is_valid_icd10, normalize_code
 
 MAX_NOTE_CHARS = 10_000
@@ -294,11 +294,13 @@ class SubmissionService:
         current_user: CurrentUserDep,
         now: NowDep,
         context: RequestContextDep,
+        audit: AuditServiceDep,
     ):
         self.db = db
         self.current_user = current_user
         self.now = now
         self.context = context
+        self.audit = audit
 
     def submit_request(
         self, body: dict, idempotency_key: str | None
@@ -380,9 +382,7 @@ class SubmissionService:
             existing = find_by_idempotency_key(db, user.practice_id, idempotency_key)
             return replay_or_reject(existing, body_hash), False
 
-        audit.record_event(
-            db,
-            user,
+        self.audit.record_event(
             AuditAction.submitted,
             prior_auth_request.id,
             {

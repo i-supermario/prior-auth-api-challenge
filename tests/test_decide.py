@@ -15,6 +15,7 @@ from app.errors import Conflict, Forbidden
 from app.request_context import RequestContext
 from app.schemas.reviewer import DecisionIn
 from app.services import review
+from app.services.audit import AuditService
 
 SUBMIT = "/v1/office/requests"
 REQUESTS = "/v1/reviewer/requests"
@@ -137,7 +138,8 @@ ADMIN = CurrentUser("u_admin", Role.admin, None, None, None)
 
 
 def service(db, user, frozen_now) -> review.ReviewService:
-    return review.ReviewService(db, user, frozen_now.value, RequestContext("/test", "http-test"))
+    audit = AuditService(db, user, RequestContext("/test", "http-test"))
+    return review.ReviewService(db, user, frozen_now.value, audit)
 
 
 def body(*decisions):

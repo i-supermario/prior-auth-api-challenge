@@ -7,6 +7,7 @@ from app.db.models import AuditEvent, PriorAuthRequest, RequestProcedure, Submis
 from app.request_context import RequestContext
 from app.schemas.office import SubmissionIn
 from app.services import submission
+from app.services.audit import AuditService
 from app.services.submission import SubmissionService
 
 URL = "/v1/office/requests"
@@ -135,9 +136,9 @@ def test_concurrent_insert_with_same_key_replays(seeded, frozen_now, monkeypatch
     """Simulates losing the race: our lookup saw no row, but another request inserted first."""
     current_user = CurrentUser("u_maine_1", Role.office, None, "prac_maine", None)
     payload = SubmissionIn.model_validate(VALID_ALICE)
-    service = SubmissionService(
-        seeded, current_user, frozen_now.value, RequestContext("/v1/office/requests", "http-1")
-    )
+    context = RequestContext("/v1/office/requests", "http-1")
+    audit = AuditService(seeded, current_user, context)
+    service = SubmissionService(seeded, current_user, frozen_now.value, context, audit)
     winner, created = service.create_request(payload, "key-1")
     assert created
 

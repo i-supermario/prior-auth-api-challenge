@@ -49,7 +49,9 @@ app/api/        routes: HTTP only (params, status codes, response models). Each 
 app/services/   business rules. One class per area (SubmissionService, ReviewService,
                 RequestReadService, NotificationService, AdminService). FastAPI builds
                 each from its constructor's dependencies (SessionDep, CurrentUserDep,
-                NowDep, RequestContextDep), and it does the whole unit of work and commits.
+                NowDep, AuditServiceDep, ...), and it does the whole unit of work and commits.
+                AuditService writes the audit trail and the PHI access log in the same
+                transaction; it is injected like any other service.
                 Tests can also construct a service directly with plain values.
 app/schemas/    request and response models, shared by both layers.
 app/db/         SQLAlchemy models (the data layer) and the session: one engine (connection

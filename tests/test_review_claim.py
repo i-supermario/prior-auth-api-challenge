@@ -10,6 +10,7 @@ from app.auth import CurrentUser, Role
 from app.db.models import AuditEvent, PriorAuthRequest, RequestProcedure
 from app.errors import Conflict
 from app.request_context import RequestContext
+from app.services.audit import AuditService
 from app.services.review import ReviewService
 from scripts.seed import seed
 from tests.test_visibility import submit
@@ -113,7 +114,10 @@ def test_concurrent_claims_only_one_wins(committing_engine):
             barrier.wait()
             try:
                 ReviewService(
-                    s, current_user, now, RequestContext("/test", "http-test")
+                    s,
+                    current_user,
+                    now,
+                    AuditService(s, current_user, RequestContext("/test", "t")),
                 ).claim_request(request_id)
                 results.append("won")
             except Conflict:

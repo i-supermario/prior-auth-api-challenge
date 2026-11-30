@@ -18,9 +18,7 @@ from app.db.models import (
 )
 from app.db.session import SessionDep
 from app.errors import Conflict, FieldError, Forbidden, NotFound, ValidationFailed
-from app.request_context import RequestContextDep
-from app.services import audit
-from app.services.audit import log_phi_access
+from app.services.audit import AuditServiceDep
 from app.services.review import has_conflict_of_interest
 from app.services.visibility import get_visible_request
 
@@ -67,12 +65,12 @@ class AdminService:
         db: SessionDep,
         current_user: CurrentUserDep,
         now: NowDep,
-        context: RequestContextDep,
+        audit: AuditServiceDep,
     ):
         self.db = db
         self.current_user = current_user
         self.now = now
-        self.context = context
+        self.audit = audit
 
     def reassign_request(
         self, request_id: uuid.UUID, reviewer_id: str, reason: str
@@ -103,9 +101,7 @@ class AdminService:
         found.assigned_reviewer_id = reviewer_id
         found.assigned_at = self.now
         db.flush()
-        audit.record_event(
-            db,
-            self.current_user,
+        self.audit.record_event(
             AuditAction.reassigned,
             request_id,
             {"from": previous, "to": reviewer_id, "reason": reason},
@@ -123,7 +119,7 @@ class AdminService:
                 .order_by(AuditEvent.occurred_at, AuditEvent.id)
             )
         )
-        log_phi_access(self.db, self.current_user, self.context, [request_id])
+        self.audit.log_phi_access([request_id])
         self.db.commit()
         return events
 
@@ -155,10 +151,7 @@ class AdminService:
             query = query.where(SubmissionAttempt.received_at <= until)
         query = query.order_by(SubmissionAttempt.received_at.desc(), SubmissionAttempt.id.desc())
         rows = list(self.db.scalars(query.limit(limit).offset(offset)))
-        log_phi_access(
-            self.db,
-            self.current_user,
-            self.context,
+        self.audit.log_phi_access(
             request_ids=[a.prior_auth_request_id for a in rows if a.prior_auth_request_id],
             attempt_ids=[a.id for a in rows],
         )

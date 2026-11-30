@@ -6,18 +6,17 @@ from fastapi import Depends
 from app.auth import CurrentUserDep
 from app.db.models import PriorAuthRequest, RequestStatus
 from app.db.session import SessionDep
-from app.request_context import RequestContextDep
-from app.services.audit import log_phi_access
+from app.services.audit import AuditServiceDep
 from app.services.visibility import get_visible_request, visible_requests_query
 
 
 class RequestReadService:
     """Reading prior-auth requests as one user. Every read is logged as PHI access."""
 
-    def __init__(self, db: SessionDep, current_user: CurrentUserDep, context: RequestContextDep):
+    def __init__(self, db: SessionDep, current_user: CurrentUserDep, audit: AuditServiceDep):
         self.db = db
         self.current_user = current_user
-        self.context = context
+        self.audit = audit
 
     def list_requests(
         self,
@@ -49,14 +48,14 @@ class RequestReadService:
                 .offset(offset)
             )
         )
-        log_phi_access(self.db, self.current_user, self.context, [r.id for r in rows])
+        self.audit.log_phi_access([r.id for r in rows])
         self.db.commit()
         return rows
 
     def get_request(self, request_id: uuid.UUID) -> PriorAuthRequest:
         """One visible request, or NotFound. Commits the PHI log row."""
         found = get_visible_request(self.db, self.current_user, request_id)
-        log_phi_access(self.db, self.current_user, self.context, [found.id])
+        self.audit.log_phi_access([found.id])
         self.db.commit()
         return found
 
