@@ -6,7 +6,6 @@ from app.auth import CurrentUser, Role
 from app.db.models import AuditEvent, PriorAuthRequest, RequestProcedure, SubmissionAttempt
 from app.request_context import RequestContext
 from app.schemas.office import SubmissionIn
-from app.services import submission
 from app.services.audit import AuditService
 from app.services.submission import SubmissionService
 
@@ -142,14 +141,14 @@ def test_concurrent_insert_with_same_key_replays(seeded, frozen_now, monkeypatch
     winner, created = service.create_request(payload, "key-1")
     assert created
 
-    real_lookup = submission._find_by_idempotency_key
+    real_lookup = SubmissionService._find_by_idempotency_key
     calls = []
 
-    def miss_first_time(db, practice_id, key):
+    def miss_first_time(self, key):
         calls.append(key)
-        return None if len(calls) == 1 else real_lookup(db, practice_id, key)
+        return None if len(calls) == 1 else real_lookup(self, key)
 
-    monkeypatch.setattr(submission, "_find_by_idempotency_key", miss_first_time)
+    monkeypatch.setattr(SubmissionService, "_find_by_idempotency_key", miss_first_time)
     loser, created = service.create_request(payload, "key-1")
     assert not created and loser.id == winner.id
     assert len(calls) == 2

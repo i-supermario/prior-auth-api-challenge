@@ -7,7 +7,6 @@ from fastapi import Depends
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
 from app.auth import CurrentUserDep
 from app.db.models import (
@@ -40,14 +39,6 @@ def _parse_submission(body: dict) -> SubmissionIn:
     except ValidationError as exc:
         errors = field_errors_from_pydantic(exc.errors())
         raise ValidationFailed("Request validation failed", errors) from None
-
-
-def _find_by_idempotency_key(db: Session, practice_id: str, key: str) -> PriorAuthRequest | None:
-    return db.scalar(
-        select(PriorAuthRequest).where(
-            PriorAuthRequest.practice_id == practice_id, PriorAuthRequest.idempotency_key == key
-        )
-    )
 
 
 def _replay_or_reject(existing: PriorAuthRequest, body_hash: str) -> PriorAuthRequest:
@@ -126,7 +117,7 @@ class SubmissionService:
         # Checked before validation: a replay must succeed even if the rules would now fail
         # (e.g. the date of service has since passed).
         if idempotency_key is not None:
-            existing = _find_by_idempotency_key(db, user.practice_id, idempotency_key)
+            existing = self._find_by_idempotency_key(idempotency_key)
             if existing is not None:
                 return _replay_or_reject(existing, body_hash), False
 
@@ -168,7 +159,7 @@ class SubmissionService:
         except IntegrityError as exc:
             if _constraint_name(exc) != "uq_practice_idempotency_key":
                 raise
-            existing = _find_by_idempotency_key(db, user.practice_id, idempotency_key)
+            existing = self._find_by_idempotency_key(idempotency_key)
             return _replay_or_reject(existing, body_hash), False
 
         self.audit.record_event(
@@ -183,6 +174,15 @@ class SubmissionService:
             },
         )
         return prior_auth_request, True
+
+    def _find_by_idempotency_key(self, key: str) -> PriorAuthRequest | None:
+        """This practice's request with that key; keys are unique per practice."""
+        return self.db.scalar(
+            select(PriorAuthRequest).where(
+                PriorAuthRequest.practice_id == self.current_user.practice_id,
+                PriorAuthRequest.idempotency_key == key,
+            )
+        )
 
     def _record_attempt(
         self, body: dict, errors: list[FieldError], prior_auth_request_id: uuid.UUID | None = None
