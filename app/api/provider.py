@@ -33,9 +33,6 @@ office_only = require_role(Role.provider_office)
 def submit_request(
     request: Request,
     response: Response,
-    # Raw dict so shape errors (e.g. units="abc") are validated here and logged as attempts.
-    # shortcut: a body that isn't a JSON object never reaches this handler; it gets the
-    # global 422 and no attempt row.
     body: dict = Body(...),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     principal: Principal = Depends(office_only),
