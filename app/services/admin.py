@@ -4,7 +4,6 @@ from typing import Annotated
 
 from fastapi import Depends
 from sqlalchemy import Row, func, select
-from sqlalchemy.orm import Session
 
 from app.auth import CurrentUserDep
 from app.clock import NowDep
@@ -17,44 +16,11 @@ from app.db.models import (
     SubmissionAttempt,
 )
 from app.db.session import SessionDep
-from app.errors import Conflict, FieldError, Forbidden, NotFound, ValidationFailed
+from app.errors import Conflict, Forbidden, NotFound, ValidationFailed
+from app.rules.conflict_of_interest import has_conflict_of_interest
+from app.rules.reassignment import REASSIGNABLE, validate_reassignment
+from app.rules.visibility import get_visible_request
 from app.services.audit import AuditServiceDep
-from app.services.review import has_conflict_of_interest
-from app.services.visibility import get_visible_request
-
-REASON_MAX = 1000
-REASSIGNABLE = (RequestStatus.submitted, RequestStatus.in_review)
-
-
-def validate_reassignment(
-    db: Session, found: PriorAuthRequest, reviewer_id: str, reason: str
-) -> list[FieldError]:
-    errors: list[FieldError] = []
-    if not reason.strip():
-        errors.append(
-            FieldError(field="reason", code="REASON_REQUIRED", message="A reason is required.")
-        )
-    elif len(reason) > REASON_MAX:
-        errors.append(
-            FieldError(
-                field="reason",
-                code="REASON_TOO_LONG",
-                message=f"Reason is limited to {REASON_MAX} characters.",
-            )
-        )
-    if db.get(Reviewer, reviewer_id) is None:
-        errors.append(
-            FieldError(field="reviewer_id", code="UNKNOWN_REVIEWER", message="No such reviewer.")
-        )
-    elif reviewer_id == found.assigned_reviewer_id:
-        errors.append(
-            FieldError(
-                field="reviewer_id",
-                code="ALREADY_ASSIGNED",
-                message="Already assigned to this reviewer.",
-            )
-        )
-    return errors
 
 
 class AdminService:

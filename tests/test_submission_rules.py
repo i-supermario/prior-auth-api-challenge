@@ -1,13 +1,13 @@
 from datetime import UTC, date, datetime, timedelta
 
 from app.db.models import Practice
-from app.schemas.office import ProcedureIn, SubmissionIn
-from app.services.submission import (
+from app.rules.submission import (
     add_one_year,
     local_today,
     normalize_submission,
     validate_submission,
 )
+from app.schemas.office import ProcedureIn, SubmissionIn
 
 TODAY = date(2026, 11, 25)
 

@@ -6,8 +6,8 @@ from fastapi import Depends
 from app.auth import CurrentUserDep
 from app.db.models import PriorAuthRequest, RequestStatus
 from app.db.session import SessionDep
+from app.rules.visibility import get_visible_request, visible_requests_query
 from app.services.audit import AuditServiceDep
-from app.services.visibility import get_visible_request, visible_requests_query
 
 
 class RequestReadService:

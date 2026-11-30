@@ -2,128 +2,24 @@ import uuid
 from typing import Annotated
 
 from fastapi import Depends
-from sqlalchemy import Exists, select, update
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import select, update
+from sqlalchemy.orm import selectinload
 
 from app.auth import CurrentUserDep
 from app.clock import NowDep
 from app.db.models import (
     AuditAction,
-    DenialReason,
-    MemberPracticeLink,
     Notification,
-    Outcome,
     PriorAuthRequest,
     RequestStatus,
-    Reviewer,
 )
 from app.db.session import SessionDep
-from app.errors import Conflict, FieldError, Forbidden, NotFound, ValidationFailed
+from app.errors import Conflict, Forbidden, NotFound, ValidationFailed
+from app.rules.conflict_of_interest import conflict_of_interest_clause, has_conflict_of_interest
+from app.rules.decision import status_from_outcomes, validate_decision
+from app.rules.visibility import get_visible_request
 from app.schemas.reviewer import DecisionIn
 from app.services.audit import AuditServiceDep
-from app.services.visibility import get_visible_request
-
-RATIONALE_MAX = 10_000
-
-
-def _conflict_of_interest_clause(reviewer_id: str, member_id) -> Exists:
-    """Reviewer's own practice is linked to the member.
-
-    `member_id` is a value (has_conflict_of_interest) or a column (the queue). Both use this
-    one expression, so they must agree. A reviewer with no practice_id never matches (NULL = x).
-    """
-    return (
-        select(MemberPracticeLink)
-        .join(Reviewer, Reviewer.practice_id == MemberPracticeLink.practice_id)
-        .where(Reviewer.id == reviewer_id, MemberPracticeLink.member_id == member_id)
-        .exists()
-    )
-
-
-def has_conflict_of_interest(db: Session, reviewer_id: str, member_id: str) -> bool:
-    return db.scalar(select(_conflict_of_interest_clause(reviewer_id, member_id)))
-
-
-def validate_decision(db: Session, found: PriorAuthRequest, body: DecisionIn) -> list[FieldError]:
-    """Every problem with the decision body, in line order, then the missing procedures."""
-    by_id = {p.id: p for p in found.procedures}
-    known_reasons = set(db.scalars(select(DenialReason.code)))
-    seen: set[int] = set()
-    errors: list[FieldError] = []
-
-    for i, line in enumerate(body.decisions):
-        at = f"decisions[{i}]"
-        if line.procedure_id not in by_id:
-            errors.append(
-                FieldError(
-                    field=f"{at}.procedure_id",
-                    code="UNKNOWN_PROCEDURE",
-                    message="Not a procedure on this request.",
-                )
-            )
-        elif line.procedure_id in seen:
-            errors.append(
-                FieldError(
-                    field=f"{at}.procedure_id",
-                    code="DUPLICATE_DECISION",
-                    message="Procedure decided more than once.",
-                )
-            )
-        seen.add(line.procedure_id)
-
-        reason = line.denial_reason_code
-        if line.outcome == Outcome.denied and reason is None:
-            errors.append(
-                FieldError(
-                    field=f"{at}.denial_reason_code",
-                    code="DENIAL_REASON_REQUIRED",
-                    message="A denial needs a reason.",
-                )
-            )
-        elif line.outcome == Outcome.denied and reason not in known_reasons:
-            errors.append(
-                FieldError(
-                    field=f"{at}.denial_reason_code",
-                    code="UNKNOWN_DENIAL_REASON",
-                    message="Unknown denial reason.",
-                )
-            )
-        elif line.outcome == Outcome.approved and reason is not None:
-            errors.append(
-                FieldError(
-                    field=f"{at}.denial_reason_code",
-                    code="REASON_NOT_ALLOWED",
-                    message="An approval has no denial reason.",
-                )
-            )
-
-        if line.rationale is not None and len(line.rationale) > RATIONALE_MAX:
-            errors.append(
-                FieldError(
-                    field=f"{at}.rationale",
-                    code="RATIONALE_TOO_LONG",
-                    message=f"Rationale is limited to {RATIONALE_MAX} characters.",
-                )
-            )
-
-    missing = [p.code for p in found.procedures if p.id not in seen]
-    if missing:
-        errors.append(
-            FieldError(
-                field="decisions",
-                code="DECISION_INCOMPLETE",
-                message=f"No decision for: {', '.join(missing)}.",
-            )
-        )
-    return errors
-
-
-def status_from_outcomes(outcomes: set[str]) -> RequestStatus:
-    if outcomes == {Outcome.approved}:
-        return RequestStatus.approved
-    if outcomes == {Outcome.denied}:
-        return RequestStatus.denied
-    return RequestStatus.partially_approved
 
 
 class ReviewService:
@@ -153,7 +49,7 @@ class ReviewService:
                 .options(selectinload(PriorAuthRequest.procedures))
                 .where(
                     PriorAuthRequest.status == RequestStatus.submitted,
-                    ~_conflict_of_interest_clause(reviewer_id, PriorAuthRequest.member_id),
+                    ~conflict_of_interest_clause(reviewer_id, PriorAuthRequest.member_id),
                 )
                 .order_by(PriorAuthRequest.submitted_at, PriorAuthRequest.id)
                 .limit(limit)

@@ -53,6 +53,9 @@ app/services/   business rules. One class per area (SubmissionService, ReviewSer
                 AuditService writes the audit trail and the PHI access log in the same
                 transaction; it is injected like any other service.
                 Tests can also construct a service directly with plain values.
+app/rules/      stateless business rules the services share: validation, visibility,
+                conflict of interest, medical code formats. Plain functions that get
+                everything as arguments and never commit.
 app/schemas/    request and response models, shared by both layers.
 app/db/         SQLAlchemy models (the data layer) and the session: one engine (connection
                 pool) per process; `get_db` yields one session per request. No repository

@@ -142,14 +142,14 @@ def test_concurrent_insert_with_same_key_replays(seeded, frozen_now, monkeypatch
     winner, created = service.create_request(payload, "key-1")
     assert created
 
-    real_lookup = submission.find_by_idempotency_key
+    real_lookup = submission._find_by_idempotency_key
     calls = []
 
     def miss_first_time(db, practice_id, key):
         calls.append(key)
         return None if len(calls) == 1 else real_lookup(db, practice_id, key)
 
-    monkeypatch.setattr(submission, "find_by_idempotency_key", miss_first_time)
+    monkeypatch.setattr(submission, "_find_by_idempotency_key", miss_first_time)
     loser, created = service.create_request(payload, "key-1")
     assert not created and loser.id == winner.id
     assert len(calls) == 2

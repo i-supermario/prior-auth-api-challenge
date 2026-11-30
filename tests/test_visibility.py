@@ -4,7 +4,7 @@ from sqlalchemy import select
 
 from app.auth import CurrentUser, Role
 from app.db.models import PhiAccessLog, PriorAuthRequest, Reviewer
-from app.services.visibility import visible_requests_query
+from app.rules.visibility import visible_requests_query
 
 URL = "/v1/office/requests"
 
