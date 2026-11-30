@@ -1,34 +1,28 @@
-from pydantic import BaseModel
+from dataclasses import dataclass
 
 
-class FieldError(BaseModel):
+@dataclass(frozen=True)
+class FieldError:
+    """One problem with one input field, e.g. ("procedures[0].units", "INVALID_UNITS", "...")."""
+
     field: str
     code: str
     message: str
 
 
 def field_errors_from_pydantic(errors: list[dict]) -> list[FieldError]:
-    """Map Pydantic error dicts to our FieldError shape, e.g. `procedures[0].units`."""
+    """Pydantic errors as FieldErrors, with paths like `procedures[0].units`."""
     result = []
     for err in errors:
-        loc = list(err["loc"])
-        if loc and loc[0] == "body":  # FastAPI prefixes body fields with "body"
-            loc = loc[1:]
-        field = ""
-        for part in loc:
-            if isinstance(part, int):
-                field += f"[{part}]"  # same style as the domain rules
-            else:
-                field += f".{part}" if field else str(part)
-        result.append(FieldError(field=field, code="INVALID_FIELD", message=err["msg"]))
+        loc = err["loc"][1:] if err["loc"][:1] == ("body",) else err["loc"]  # FastAPI adds "body"
+        field = "".join(f"[{p}]" if isinstance(p, int) else f".{p}" for p in loc).lstrip(".")
+        result.append(FieldError(field, "INVALID_FIELD", err["msg"]))
     return result
 
 
 class DomainError(Exception):
-    """Base class for errors that become application/problem+json responses.
-
-    Each subclass has an HTTP status and a default code; pass `code=` for a more specific one.
-    """
+    """An error that becomes a problem+json response. Each subclass sets the HTTP status and
+    a default code; pass `code=` for a more specific one."""
 
     status: int = 500
     code: str = "INTERNAL_ERROR"

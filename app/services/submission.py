@@ -1,5 +1,6 @@
 import hashlib
 import uuid
+from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -35,7 +36,6 @@ from app.services.audit import AuditServiceDep
 
 
 def _parse_submission(body: dict) -> SubmissionIn:
-    """Shape and type checks on the raw body. All errors come back together."""
     try:
         return SubmissionIn.model_validate(body)
     except ValidationError as exc:
@@ -46,18 +46,13 @@ def _parse_submission(body: dict) -> SubmissionIn:
 def _replay_or_reject(existing: PriorAuthRequest, body_hash: str) -> PriorAuthRequest:
     """Same key and same body: return the original. Same key, different body: 409."""
     if existing.idempotency_body_hash != body_hash:
+        message = (
+            f"Key already used for request {existing.id} with a different body. "
+            "Use a new key for a new submission."
+        )
         raise Conflict(
             "This Idempotency-Key was already used with a different body",
-            [
-                FieldError(
-                    field="Idempotency-Key",
-                    code="IDEMPOTENCY_KEY_REUSED",
-                    message=(
-                        f"Key already used for request {existing.id} with a different body. "
-                        "Use a new key for a new submission."
-                    ),
-                )
-            ],
+            [FieldError("Idempotency-Key", "IDEMPOTENCY_KEY_REUSED", message)],
             code="IDEMPOTENCY_KEY_REUSED",
         )
     return existing
@@ -65,7 +60,7 @@ def _replay_or_reject(existing: PriorAuthRequest, body_hash: str) -> PriorAuthRe
 
 def _constraint_name(exc: IntegrityError) -> str | None:
     diag = getattr(exc.orig, "diag", None)
-    return getattr(diag, "constraint_name", None)  # psycopg's field name
+    return getattr(diag, "constraint_name", None)  # psycopg's attribute, not ours
 
 
 class SubmissionService:
@@ -80,17 +75,15 @@ class SubmissionService:
     ):
         self.db = db
         self.current_user = current_user
-        self.now = datetime.now(UTC)  # one moment for the whole request
+        self.now = datetime.now(UTC)  # read once: one moment for the whole request
         self.context = context
         self.audit = audit
 
     def submit_request(
         self, body: dict, idempotency_key: str | None
     ) -> tuple[PriorAuthRequest, bool]:
-        """Validate and store a submission, and record the attempt either way. Commits.
-
-        Returns (request, created); created is False for an idempotent replay.
-        """
+        """Validate and store a submission, recording the attempt either way. Commits.
+        Returns (request, created); created is False for an idempotent replay."""
         try:
             payload = _parse_submission(body)
             prior_auth_request, created = self.create_request(payload, idempotency_key)
@@ -109,9 +102,7 @@ class SubmissionService:
         self, payload: SubmissionIn, idempotency_key: str | None
     ) -> tuple[PriorAuthRequest, bool]:
         """Create a request, or return the earlier one for a replayed idempotency key.
-
-        Adds and flushes; `submit` commits.
-        """
+        Flushes; `submit_request` commits."""
         db, user = self.db, self.current_user
         payload = normalize_submission(payload)
         body_hash = hashlib.sha256(payload.model_dump_json().encode()).hexdigest()
@@ -205,7 +196,7 @@ class SubmissionService:
                 user_id=self.current_user.user_id,
                 received_at=self.now,
                 outcome="accepted" if prior_auth_request_id is not None else "rejected",
-                errors=[e.model_dump() for e in errors],
+                errors=[asdict(e) for e in errors],
                 payload=body,
                 prior_auth_request_id=prior_auth_request_id,
             )

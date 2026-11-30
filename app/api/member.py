@@ -1,4 +1,4 @@
-"""HTTP routes for members (patients). Business rules live in app/services."""
+"""HTTP routes for members (patients)."""
 
 import uuid
 from typing import Annotated

@@ -13,7 +13,6 @@ logger = logging.getLogger("priorauth")
 
 
 async def request_context_middleware(request: Request, call_next):
-    """Assign a request id, log one PHI-free line per request, echo the id in the response."""
     request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
     request.state.request_id = request_id
     start = time.perf_counter()
@@ -22,9 +21,7 @@ async def request_context_middleware(request: Request, call_next):
     except Exception as exc:  # noqa: BLE001
         # Never log the exception text or body: they could contain PHI (or SQL parameters).
         logger.error("request_id=%s unhandled=%s", request_id, type(exc).__name__)
-        response = problem_response(
-            request, 500, "INTERNAL_ERROR", "INTERNAL_ERROR", "Internal server error"
-        )
+        response = problem_response(request, 500, "INTERNAL_ERROR", "Internal server error")
     response.headers["X-Request-ID"] = request_id
 
     logger.info(

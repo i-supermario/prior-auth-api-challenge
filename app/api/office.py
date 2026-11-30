@@ -1,4 +1,4 @@
-"""HTTP routes for provider office users. Business rules live in app/services."""
+"""HTTP routes for provider office users."""
 
 import uuid
 from typing import Annotated
@@ -32,7 +32,7 @@ router = APIRouter(prefix="/v1/office", tags=["office"], dependencies=[Depends(o
 def submit_request(
     service: SubmissionServiceDep,
     response: Response,
-    body: dict = Body(...),  # raw dict: the service validates it, so rejections are recorded
+    body: dict = Body(...),  # raw dict: the service validates it, so a rejected body is recorded
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> PriorAuthRequest:
     prior_auth_request, created = service.submit_request(body, idempotency_key)

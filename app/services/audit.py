@@ -10,11 +10,8 @@ from app.request_context import RequestContextDep
 
 
 class AuditService:
-    """The audit trail and the HIPAA access log, written as the current user.
-
-    Both write into the caller's transaction and never commit: an audit row is saved
-    exactly when the change or read it describes is saved.
-    """
+    """The audit trail and the HIPAA access log, written as the current user. Never commits:
+    a row is saved exactly when the change or read it describes is saved."""
 
     def __init__(self, db: SessionDep, current_user: CurrentUserDep, context: RequestContextDep):
         self.db = db
@@ -33,7 +30,7 @@ class AuditService:
             details=details,
         )
         self.db.add(event)
-        self.db.flush()  # populates id/occurred_at and surfaces DB errors inside the transaction
+        self.db.flush()  # sets id and occurred_at, and surfaces DB errors here
         return event
 
     def log_phi_access(

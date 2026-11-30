@@ -34,14 +34,12 @@ class ReviewService:
     ):
         self.db = db
         self.current_user = current_user
-        self.now = datetime.now(UTC)  # one moment for the whole request
+        self.now = datetime.now(UTC)
         self.audit = audit
 
     def list_queue(self, *, limit: int, offset: int) -> list[PriorAuthRequest]:
         """Unclaimed requests, oldest first, without patients this reviewer treats.
-
-        The read is logged as PHI access. Commits.
-        """
+        Logged as PHI access. Commits."""
         reviewer_id = self.current_user.reviewer_id
         rows = list(
             self.db.scalars(
@@ -63,8 +61,7 @@ class ReviewService:
     def claim_request(self, request_id: uuid.UUID) -> PriorAuthRequest:
         """Assign a submitted request to this reviewer. Only one reviewer can win. Commits."""
         db, reviewer_id = self.db, self.current_user.reviewer_id
-        # Any existing submitted request is claimable, not only visible ones: the queue is how
-        # reviewers find them.
+        # Not filtered by visibility: an unclaimed request is visible to nobody yet.
         found = db.get(PriorAuthRequest, request_id)
         if found is None:
             raise NotFound("Request not found.")
@@ -92,9 +89,7 @@ class ReviewService:
             raise Conflict("This request has already been claimed.", code="ALREADY_CLAIMED")
 
         self.audit.record_event(
-            AuditAction.claimed,
-            request_id,
-            {"assigned_reviewer_id": reviewer_id},
+            AuditAction.claimed, request_id, {"assigned_reviewer_id": reviewer_id}
         )
         db.refresh(found)
         db.commit()
@@ -115,8 +110,8 @@ class ReviewService:
         if errors:
             raise ValidationFailed("The decision has errors", errors)
 
-        # Lock the row and re-read what was checked above: a concurrent decision or reassignment
-        # waits here, then is seen. `found` may be stale, so the checks use the locked values.
+        # Re-check under a row lock: a concurrent decision or reassignment waits here, then is
+        # seen. `found` may be stale, so use the locked values.
         locked_status, locked_reviewer_id = db.execute(
             select(PriorAuthRequest.status, PriorAuthRequest.assigned_reviewer_id)
             .where(PriorAuthRequest.id == request_id)
@@ -130,8 +125,8 @@ class ReviewService:
             procedure.outcome = line.outcome
             procedure.denial_reason_code = line.denial_reason_code
             procedure.rationale = line.rationale
-        # Flush procedures before touching the request: the DB trigger rejects procedure
-        # changes once the request is decided, and the ORM would otherwise update the parent first.
+        # Flush procedures before the request: the DB trigger rejects procedure changes once
+        # the request is decided, and the ORM would otherwise update the parent first.
         db.flush()
 
         found.status = status_from_outcomes({line.outcome for line in body.decisions})
@@ -154,8 +149,7 @@ class ReviewService:
         return found
 
     def _get_visible_request(self, request_id: uuid.UUID) -> PriorAuthRequest:
-        """The request if this user may see it. Missing and invisible both give NotFound,
-        so a request's existence never leaks."""
+        """NotFound for missing and invisible alike, so existence never leaks."""
         found = self.db.scalars(
             visible_requests_query(self.current_user).where(PriorAuthRequest.id == request_id)
         ).first()

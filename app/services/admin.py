@@ -33,7 +33,7 @@ class AdminService:
     ):
         self.db = db
         self.current_user = current_user
-        self.now = datetime.now(UTC)  # one moment for the whole request
+        self.now = datetime.now(UTC)
         self.audit = audit
 
     def reassign_request(
@@ -41,9 +41,8 @@ class AdminService:
     ) -> PriorAuthRequest:
         """Hand an open request to another reviewer, with a reason for the audit trail. Commits."""
         db = self.db
-        # Lock first, so a concurrent claim or decision can't slip in between our checks and
-        # the write. populate_existing: re-read the row under the lock even if the session
-        # already holds it.
+        # Lock first, so a concurrent claim or decision can't land between the checks and the
+        # write; populate_existing re-reads the row even if the session already holds it.
         found = db.scalar(
             select(PriorAuthRequest)
             .where(PriorAuthRequest.id == request_id)
@@ -98,17 +97,16 @@ class AdminService:
         limit: int,
         offset: int,
     ) -> list[SubmissionAttempt]:
-        """Attempts matching every given filter (both time bounds inclusive), newest first.
-
-        Payloads are PHI, so the read is logged. Commits.
-        """
-        query = select(SubmissionAttempt)
-        if http_request_id is not None:
-            query = query.where(SubmissionAttempt.http_request_id == http_request_id)
-        if practice_id is not None:
-            query = query.where(SubmissionAttempt.practice_id == practice_id)
-        if user_id is not None:
-            query = query.where(SubmissionAttempt.user_id == user_id)
+        """Attempts matching every given filter (time bounds inclusive), newest first.
+        Payloads are PHI, so the read is logged. Commits."""
+        filters = {
+            SubmissionAttempt.http_request_id: http_request_id,
+            SubmissionAttempt.practice_id: practice_id,
+            SubmissionAttempt.user_id: user_id,
+        }
+        query = select(SubmissionAttempt).where(
+            *(column == value for column, value in filters.items() if value is not None)
+        )
         if since is not None:
             query = query.where(SubmissionAttempt.received_at >= since)
         if until is not None:
@@ -123,10 +121,8 @@ class AdminService:
         return rows
 
     def list_reviewer_workload(self) -> list[Row]:
-        """Every reviewer with their count of in_review requests; the outer join keeps zeros.
-
-        Rows have reviewer_id, name and open_requests. No PHI, so nothing is logged.
-        """
+        """Rows of (reviewer_id, name, open_requests) for every reviewer; the outer join keeps
+        zeros. No PHI, so nothing is logged."""
         query = (
             select(
                 Reviewer.id.label("reviewer_id"),
@@ -144,8 +140,7 @@ class AdminService:
         return list(self.db.execute(query))
 
     def _get_visible_request(self, request_id: uuid.UUID) -> PriorAuthRequest:
-        """The request if this user may see it. Missing and invisible both give NotFound,
-        so a request's existence never leaks."""
+        """NotFound for missing and invisible alike, so existence never leaks."""
         found = self.db.scalars(
             visible_requests_query(self.current_user).where(PriorAuthRequest.id == request_id)
         ).first()

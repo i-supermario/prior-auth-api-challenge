@@ -1,4 +1,4 @@
-"""HTTP routes for clinical reviewers. Business rules live in app/services."""
+"""HTTP routes for clinical reviewers."""
 
 import uuid
 from typing import Annotated

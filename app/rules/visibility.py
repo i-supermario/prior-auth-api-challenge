@@ -6,8 +6,7 @@ from app.db.models import PriorAuthRequest, RequestProcedure
 
 
 def visible_requests_query(current_user: CurrentUser) -> Select[tuple[PriorAuthRequest]]:
-    """Every read of prior_auth_requests starts from this query, so one place decides who
-    sees what. Builds the query only; services run it."""
+    """Every read of prior_auth_requests starts here, so one place decides who sees what."""
     query = select(PriorAuthRequest).options(
         selectinload(PriorAuthRequest.procedures).selectinload(RequestProcedure.denial_reason),
         selectinload(PriorAuthRequest.practice),

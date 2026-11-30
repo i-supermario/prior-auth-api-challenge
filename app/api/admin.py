@@ -1,4 +1,4 @@
-"""HTTP routes for operations admins. Business rules live in app/services."""
+"""HTTP routes for operations admins."""
 
 import uuid
 from typing import Annotated

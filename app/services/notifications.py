@@ -23,16 +23,14 @@ class NotificationService:
     ):
         self.db = db
         self.current_user = current_user
-        self.now = datetime.now(UTC)  # one moment for the whole request
+        self.now = datetime.now(UTC)
         self.audit = audit
 
     def list_notifications(
         self, *, unacknowledged: bool, limit: int, offset: int
     ) -> list[Notification]:
-        """The practice's notifications, oldest first, each with its request loaded.
-
-        Request ids and statuses are PHI, so the read is logged. Commits.
-        """
+        """The practice's notifications, oldest first. Request ids and statuses are PHI, so
+        the read is logged. Commits."""
         query = (
             select(Notification)
             .options(selectinload(Notification.request))
