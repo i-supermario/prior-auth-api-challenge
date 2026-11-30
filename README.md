@@ -41,8 +41,10 @@ More: [curl walkthrough](docs/walkthrough.md) · [architecture, limitations, AWS
 ## Layers
 
 ```
-app/api/        routes: HTTP only (params, status codes, response models). Each route gets
-                one service through Depends and makes one call.
+app/api/        routes: HTTP only (params, status codes, response models). Each router
+                checks the role once (APIRouter dependencies); each route asks for one
+                service by type (e.g. `service: ReviewServiceDep`, built in api/deps.py)
+                and makes one call.
 app/services/   business rules. One class per area (SubmissionService, ReviewService,
                 RequestReadService, NotificationService, AdminService). A service gets its
                 DB session, current user, clock and request context in its constructor,

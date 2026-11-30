@@ -1,50 +1,16 @@
 """HTTP routes for provider office users. Business rules live in app/services."""
 
 import uuid
-from datetime import datetime
 
 from fastapi import APIRouter, Body, Depends, Header, Response
-from sqlalchemy.orm import Session
 
-from app.api.routing import Page, get_page, get_request_context
-from app.auth import CurrentUser, office_only
-from app.clock import get_now
+from app.api.deps import NotificationServiceDep, PageDep, RequestReadsDep, SubmissionServiceDep
+from app.auth import office_only
 from app.db.models import Notification, PriorAuthRequest, RequestStatus
-from app.db.session import get_db
 from app.schemas.common import error_responses
 from app.schemas.office import NotificationOut, OfficeRequestOut
-from app.services.context import RequestContext
-from app.services.notifications import NotificationService
-from app.services.request_reads import RequestReadService
-from app.services.submission import SubmissionService
 
-router = APIRouter(prefix="/v1/office", tags=["office"])
-
-
-def get_submission_service(
-    current_user: CurrentUser = Depends(office_only),
-    db: Session = Depends(get_db),
-    now: datetime = Depends(get_now),
-    context: RequestContext = Depends(get_request_context),
-) -> SubmissionService:
-    return SubmissionService(db, current_user, now, context)
-
-
-def get_request_reads(
-    current_user: CurrentUser = Depends(office_only),
-    db: Session = Depends(get_db),
-    context: RequestContext = Depends(get_request_context),
-) -> RequestReadService:
-    return RequestReadService(db, current_user, context)
-
-
-def get_notification_service(
-    current_user: CurrentUser = Depends(office_only),
-    db: Session = Depends(get_db),
-    now: datetime = Depends(get_now),
-    context: RequestContext = Depends(get_request_context),
-) -> NotificationService:
-    return NotificationService(db, current_user, now, context)
+router = APIRouter(prefix="/v1/office", tags=["office"], dependencies=[Depends(office_only)])
 
 
 @router.post(
@@ -55,10 +21,10 @@ def get_notification_service(
     responses=error_responses(401, 403, 409, 422),
 )
 def submit_request(
+    service: SubmissionServiceDep,
     response: Response,
     body: dict = Body(...),  # raw dict: the service validates it, so rejections are recorded
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
-    service: SubmissionService = Depends(get_submission_service),
 ) -> PriorAuthRequest:
     prior_auth_request, created = service.submit(body, idempotency_key)
     if not created:
@@ -74,9 +40,9 @@ def submit_request(
     responses=error_responses(401, 403, 422),
 )
 def list_requests(
+    page: PageDep,
+    service: RequestReadsDep,
     status: RequestStatus | None = None,
-    page: Page = Depends(get_page),
-    service: RequestReadService = Depends(get_request_reads),
 ) -> list[PriorAuthRequest]:
     return service.list_requests(status=status, limit=page.limit, offset=page.offset)
 
@@ -90,7 +56,7 @@ def list_requests(
 )
 def get_request(
     request_id: uuid.UUID,
-    service: RequestReadService = Depends(get_request_reads),
+    service: RequestReadsDep,
 ) -> PriorAuthRequest:
     return service.get_request(request_id)
 
@@ -103,9 +69,9 @@ def get_request(
     responses=error_responses(401, 403, 422),
 )
 def list_notifications(
+    page: PageDep,
+    service: NotificationServiceDep,
     unacknowledged: bool = False,
-    page: Page = Depends(get_page),
-    service: NotificationService = Depends(get_notification_service),
 ) -> list[NotificationOut]:
     rows = service.list_notifications(
         unacknowledged=unacknowledged, limit=page.limit, offset=page.offset
@@ -122,7 +88,7 @@ def list_notifications(
 )
 def acknowledge_notification(
     notification_id: int,
-    service: NotificationService = Depends(get_notification_service),
+    service: NotificationServiceDep,
 ) -> NotificationOut:
     notification, status = service.acknowledge(notification_id)
     return to_notification_out(notification, status)

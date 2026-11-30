@@ -1,40 +1,16 @@
 """HTTP routes for clinical reviewers. Business rules live in app/services."""
 
 import uuid
-from datetime import datetime
 
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
 
-from app.api.routing import Page, get_page, get_request_context
-from app.auth import CurrentUser, reviewer_only
-from app.clock import get_now
+from app.api.deps import PageDep, RequestReadsDep, ReviewServiceDep
+from app.auth import reviewer_only
 from app.db.models import PriorAuthRequest
-from app.db.session import get_db
 from app.schemas.common import error_responses
 from app.schemas.reviewer import DecisionIn, ReviewerRequestOut
-from app.services.context import RequestContext
-from app.services.request_reads import RequestReadService
-from app.services.review import ReviewService
 
-router = APIRouter(prefix="/v1/reviewer", tags=["reviewer"])
-
-
-def get_review_service(
-    current_user: CurrentUser = Depends(reviewer_only),
-    db: Session = Depends(get_db),
-    now: datetime = Depends(get_now),
-    context: RequestContext = Depends(get_request_context),
-) -> ReviewService:
-    return ReviewService(db, current_user, now, context)
-
-
-def get_request_reads(
-    current_user: CurrentUser = Depends(reviewer_only),
-    db: Session = Depends(get_db),
-    context: RequestContext = Depends(get_request_context),
-) -> RequestReadService:
-    return RequestReadService(db, current_user, context)
+router = APIRouter(prefix="/v1/reviewer", tags=["reviewer"], dependencies=[Depends(reviewer_only)])
 
 
 @router.get(
@@ -45,8 +21,8 @@ def get_request_reads(
     responses=error_responses(401, 403, 422),
 )
 def queue(
-    page: Page = Depends(get_page),
-    service: ReviewService = Depends(get_review_service),
+    page: PageDep,
+    service: ReviewServiceDep,
 ) -> list[PriorAuthRequest]:
     return service.list_queue(limit=page.limit, offset=page.offset)
 
@@ -60,7 +36,7 @@ def queue(
 )
 def claim_request(
     request_id: uuid.UUID,
-    service: ReviewService = Depends(get_review_service),
+    service: ReviewServiceDep,
 ) -> PriorAuthRequest:
     return service.claim(request_id)
 
@@ -75,7 +51,7 @@ def claim_request(
 def decide_request(
     request_id: uuid.UUID,
     body: DecisionIn,
-    service: ReviewService = Depends(get_review_service),
+    service: ReviewServiceDep,
 ) -> PriorAuthRequest:
     return service.decide(request_id, body)
 
@@ -88,8 +64,8 @@ def decide_request(
     responses=error_responses(401, 403, 422),
 )
 def list_requests(
-    page: Page = Depends(get_page),
-    service: RequestReadService = Depends(get_request_reads),
+    page: PageDep,
+    service: RequestReadsDep,
 ) -> list[PriorAuthRequest]:
     return service.list_requests(limit=page.limit, offset=page.offset)
 
@@ -103,6 +79,6 @@ def list_requests(
 )
 def get_request(
     request_id: uuid.UUID,
-    service: RequestReadService = Depends(get_request_reads),
+    service: RequestReadsDep,
 ) -> PriorAuthRequest:
     return service.get_request(request_id)

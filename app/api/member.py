@@ -3,26 +3,14 @@
 import uuid
 
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
 
-from app.api.routing import Page, get_page, get_request_context
-from app.auth import CurrentUser, member_only
+from app.api.deps import PageDep, RequestReadsDep
+from app.auth import member_only
 from app.db.models import Outcome, PriorAuthRequest
-from app.db.session import get_db
 from app.schemas.common import error_responses
 from app.schemas.member import MemberProcedureOut, MemberRequestOut
-from app.services.context import RequestContext
-from app.services.request_reads import RequestReadService
 
-router = APIRouter(prefix="/v1/member", tags=["member"])
-
-
-def get_request_reads(
-    current_user: CurrentUser = Depends(member_only),
-    db: Session = Depends(get_db),
-    context: RequestContext = Depends(get_request_context),
-) -> RequestReadService:
-    return RequestReadService(db, current_user, context)
+router = APIRouter(prefix="/v1/member", tags=["member"], dependencies=[Depends(member_only)])
 
 
 def to_member_out(req: PriorAuthRequest) -> MemberRequestOut:
@@ -55,8 +43,8 @@ def to_member_out(req: PriorAuthRequest) -> MemberRequestOut:
     responses=error_responses(401, 403, 422),
 )
 def list_requests(
-    page: Page = Depends(get_page),
-    service: RequestReadService = Depends(get_request_reads),
+    page: PageDep,
+    service: RequestReadsDep,
 ) -> list[MemberRequestOut]:
     rows = service.list_requests(limit=page.limit, offset=page.offset)
     return [to_member_out(r) for r in rows]
@@ -71,6 +59,6 @@ def list_requests(
 )
 def get_request(
     request_id: uuid.UUID,
-    service: RequestReadService = Depends(get_request_reads),
+    service: RequestReadsDep,
 ) -> MemberRequestOut:
     return to_member_out(service.get_request(request_id))
