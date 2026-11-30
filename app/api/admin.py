@@ -1,20 +1,21 @@
 """HTTP routes for operations admins. Business rules live in app/services."""
 
 import uuid
-from datetime import datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import Row
 
-from app.api.paging import PageDep
 from app.auth import admin_only
-from app.db.models import AuditEvent, PriorAuthRequest, RequestStatus, SubmissionAttempt
+from app.db.models import AuditEvent, PriorAuthRequest, SubmissionAttempt
 from app.schemas.admin import (
     AdminRequestOut,
     AuditEventOut,
     ReassignmentIn,
+    RequestSearch,
     ReviewerWorkloadOut,
     SubmissionAttemptOut,
+    SubmissionAttemptSearch,
 )
 from app.schemas.common import error_responses
 from app.services.admin import AdminServiceDep
@@ -31,21 +32,9 @@ router = APIRouter(prefix="/v1/admin", tags=["admin"], dependencies=[Depends(adm
     responses=error_responses(401, 403, 422),
 )
 def list_requests(
-    service: RequestReadServiceDep,
-    page: PageDep,
-    status: RequestStatus | None = None,
-    practice_id: str | None = None,
-    reviewer_id: str | None = None,
-    member_id: str | None = None,
+    service: RequestReadServiceDep, query: Annotated[RequestSearch, Query()]
 ) -> list[PriorAuthRequest]:
-    return service.list_requests(
-        status=status,
-        practice_id=practice_id,
-        reviewer_id=reviewer_id,
-        member_id=member_id,
-        limit=page.limit,
-        offset=page.offset,
-    )
+    return service.list_requests(**query.model_dump())
 
 
 @router.get(
@@ -91,23 +80,9 @@ def list_audit_events(service: AdminServiceDep, request_id: uuid.UUID) -> list[A
     responses=error_responses(401, 403, 422),
 )
 def list_submission_attempts(
-    service: AdminServiceDep,
-    page: PageDep,
-    http_request_id: str | None = None,
-    practice_id: str | None = None,
-    user_id: str | None = None,
-    since: datetime | None = None,
-    until: datetime | None = None,
+    service: AdminServiceDep, query: Annotated[SubmissionAttemptSearch, Query()]
 ) -> list[SubmissionAttempt]:
-    return service.list_submission_attempts(
-        http_request_id=http_request_id,
-        practice_id=practice_id,
-        user_id=user_id,
-        since=since,
-        until=until,
-        limit=page.limit,
-        offset=page.offset,
-    )
+    return service.list_submission_attempts(**query.model_dump())
 
 
 @router.get(

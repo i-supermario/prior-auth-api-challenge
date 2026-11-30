@@ -1,14 +1,19 @@
 """HTTP routes for provider office users. Business rules live in app/services."""
 
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, Header, Response
+from fastapi import APIRouter, Body, Depends, Header, Query, Response
 
-from app.api.paging import PageDep
 from app.auth import office_only
-from app.db.models import Notification, PriorAuthRequest, RequestStatus
+from app.db.models import Notification, PriorAuthRequest
 from app.schemas.common import error_responses
-from app.schemas.office import NotificationOut, OfficeRequestOut
+from app.schemas.office import (
+    NotificationOut,
+    NotificationQuery,
+    OfficeRequestOut,
+    OfficeRequestQuery,
+)
 from app.services.notifications import NotificationServiceDep
 from app.services.request_reads import RequestReadServiceDep
 from app.services.submission import SubmissionServiceDep
@@ -44,9 +49,9 @@ def submit_request(
     responses=error_responses(401, 403, 422),
 )
 def list_requests(
-    service: RequestReadServiceDep, page: PageDep, status: RequestStatus | None = None
+    service: RequestReadServiceDep, query: Annotated[OfficeRequestQuery, Query()]
 ) -> list[PriorAuthRequest]:
-    return service.list_requests(status=status, limit=page.limit, offset=page.offset)
+    return service.list_requests(**query.model_dump())
 
 
 @router.get(
@@ -68,11 +73,9 @@ def get_request(service: RequestReadServiceDep, request_id: uuid.UUID) -> PriorA
     responses=error_responses(401, 403, 422),
 )
 def list_notifications(
-    service: NotificationServiceDep, page: PageDep, unacknowledged: bool = False
+    service: NotificationServiceDep, query: Annotated[NotificationQuery, Query()]
 ) -> list[Notification]:
-    return service.list_notifications(
-        unacknowledged=unacknowledged, limit=page.limit, offset=page.offset
-    )
+    return service.list_notifications(**query.model_dump())
 
 
 @router.post(

@@ -1,13 +1,13 @@
 """HTTP routes for members (patients). Business rules live in app/services."""
 
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
-from app.api.paging import PageDep
 from app.auth import member_only
 from app.db.models import PriorAuthRequest
-from app.schemas.common import error_responses
+from app.schemas.common import PageQuery, error_responses
 from app.schemas.member import MemberRequestOut
 from app.services.request_reads import RequestReadServiceDep
 
@@ -21,8 +21,10 @@ router = APIRouter(prefix="/v1/member", tags=["member"], dependencies=[Depends(m
     description="Your own requests, newest first, without clinical details.",
     responses=error_responses(401, 403, 422),
 )
-def list_requests(service: RequestReadServiceDep, page: PageDep) -> list[PriorAuthRequest]:
-    return service.list_requests(limit=page.limit, offset=page.offset)
+def list_requests(
+    service: RequestReadServiceDep, query: Annotated[PageQuery, Query()]
+) -> list[PriorAuthRequest]:
+    return service.list_requests(**query.model_dump())
 
 
 @router.get(

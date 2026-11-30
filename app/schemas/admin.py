@@ -4,6 +4,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
+from app.db.models import RequestStatus
+from app.schemas.common import PageQuery
 from app.schemas.reviewer import ReviewerRequestOut
 
 
@@ -50,3 +52,22 @@ class ReviewerWorkloadOut(BaseModel):
     reviewer_id: str
     name: str
     open_requests: int
+
+
+class RequestSearch(PageQuery):
+    """Every filter is optional; each one given narrows the results."""
+
+    status: RequestStatus | None = None
+    practice_id: str | None = None
+    reviewer_id: str | None = None  # the assigned reviewer
+    member_id: str | None = None
+
+
+class SubmissionAttemptSearch(PageQuery):
+    """Every filter is optional; both time bounds are inclusive."""
+
+    http_request_id: str | None = None  # the request_id an office quotes to support
+    practice_id: str | None = None
+    user_id: str | None = None
+    since: datetime | None = None
+    until: datetime | None = None

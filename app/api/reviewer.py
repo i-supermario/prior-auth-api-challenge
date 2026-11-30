@@ -1,13 +1,13 @@
 """HTTP routes for clinical reviewers. Business rules live in app/services."""
 
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
-from app.api.paging import PageDep
 from app.auth import reviewer_only
 from app.db.models import PriorAuthRequest
-from app.schemas.common import error_responses
+from app.schemas.common import PageQuery, error_responses
 from app.schemas.reviewer import DecisionIn, ReviewerRequestOut
 from app.services.request_reads import RequestReadServiceDep
 from app.services.review import ReviewServiceDep
@@ -22,8 +22,10 @@ router = APIRouter(prefix="/v1/reviewer", tags=["reviewer"], dependencies=[Depen
     description="Submitted requests waiting for a reviewer, oldest first, excluding patients the reviewer treats.",
     responses=error_responses(401, 403, 422),
 )
-def list_queue(service: ReviewServiceDep, page: PageDep) -> list[PriorAuthRequest]:
-    return service.list_queue(limit=page.limit, offset=page.offset)
+def list_queue(
+    service: ReviewServiceDep, query: Annotated[PageQuery, Query()]
+) -> list[PriorAuthRequest]:
+    return service.list_queue(**query.model_dump())
 
 
 @router.post(
@@ -57,8 +59,10 @@ def decide_request(
     description="Requests assigned to, or decided by, the caller. Newest first.",
     responses=error_responses(401, 403, 422),
 )
-def list_requests(service: RequestReadServiceDep, page: PageDep) -> list[PriorAuthRequest]:
-    return service.list_requests(limit=page.limit, offset=page.offset)
+def list_requests(
+    service: RequestReadServiceDep, query: Annotated[PageQuery, Query()]
+) -> list[PriorAuthRequest]:
+    return service.list_requests(**query.model_dump())
 
 
 @router.get(

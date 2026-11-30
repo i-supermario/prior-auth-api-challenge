@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.errors import FieldError
 
@@ -49,3 +49,10 @@ PROBLEM_RESPONSES = {
 def error_responses(*statuses: int) -> dict:
     """The `responses=` entry for a route: only the statuses it can actually return."""
     return {s: PROBLEM_RESPONSES[s] for s in statuses}
+
+
+class PageQuery(BaseModel):
+    """`?limit=&offset=` on every list route. Route-specific query models extend this."""
+
+    limit: int = Field(50, ge=1, le=100)
+    offset: int = Field(0, ge=0)

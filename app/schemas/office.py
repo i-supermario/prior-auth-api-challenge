@@ -3,6 +3,9 @@ from datetime import date, datetime
 
 from pydantic import AliasPath, BaseModel, ConfigDict, Field
 
+from app.db.models import RequestStatus
+from app.schemas.common import PageQuery
+
 
 # Types only: every business rule lives in app/services/submission.py.
 class ProcedureIn(BaseModel):
@@ -115,3 +118,11 @@ class NotificationOut(BaseModel):
     request_status: str = Field(validation_alias=AliasPath("request", "status"))
     created_at: datetime
     acknowledged_at: datetime | None
+
+
+class OfficeRequestQuery(PageQuery):
+    status: RequestStatus | None = None
+
+
+class NotificationQuery(PageQuery):
+    unacknowledged: bool = False  # true: only notifications not yet acknowledged
