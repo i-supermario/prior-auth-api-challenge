@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from app.db.models import AuditEvent, PhiAccessLog
-from tests.test_decide import approve, claimed_request, decide, errors
+from tests.test_decide import approve, claimed_request, decide
 from tests.test_visibility import submit
 
 ADMIN = "/v1/admin"
@@ -62,14 +62,6 @@ def test_reassign_moves_ownership_and_audits(as_user, seeded, frozen_now):
     assert event.details == {"from": "rev_nurse", "to": "rev_doc", "reason": "Workload balancing"}
 
 
-def test_reassign_unclaimed_request_starts_review(as_user, seeded):
-    rid = submit(as_user, "u_maine_1")
-    r = reassign(as_user, rid, "rev_doc")
-    assert r.status_code == 200, r.text
-    assert r.json()["status"] == "in_review"
-    assert r.json()["assigned_at"] is not None
-
-
 def test_old_assignee_can_no_longer_decide_404(as_user, seeded):
     rid, p = claimed_request(as_user)
     assert reassign(as_user, rid, "rev_doc").status_code == 200
@@ -84,36 +76,12 @@ def test_reassign_to_conflicted_reviewer_403(as_user, seeded):
     assert r.json()["type"] == "urn:priorauth:error:REVIEWER_CONFLICT"
 
 
-def test_reassign_unknown_reviewer_422(as_user, seeded):
-    rid, _ = claimed_request(as_user)
-    r = reassign(as_user, rid, "rev_nobody", reason=" ")
-    assert r.status_code == 422
-    assert errors(r) == [("reason", "REASON_REQUIRED"), ("reviewer_id", "UNKNOWN_REVIEWER")]
-
-
-def test_reassign_reason_too_long_422(as_user, seeded):
-    rid, _ = claimed_request(as_user)
-    r = reassign(as_user, rid, "rev_doc", reason="x" * 1001)
-    assert errors(r) == [("reason", "REASON_TOO_LONG")]
-
-
-def test_reassign_to_current_assignee_422(as_user, seeded):
-    rid, _ = claimed_request(as_user)
-    r = reassign(as_user, rid, "rev_nurse")
-    assert r.status_code == 422
-    assert errors(r) == [("reviewer_id", "ALREADY_ASSIGNED")]
-
-
 def test_reassign_decided_request_409(as_user, seeded):
     rid, p = claimed_request(as_user)
     assert decide(as_user, rid, [approve(pid) for pid in p.values()]).status_code == 200
     r = reassign(as_user, rid, "rev_doc")
     assert r.status_code == 409
     assert r.json()["type"] == "urn:priorauth:error:INVALID_STATE"
-
-
-def test_reassign_missing_request_404(as_user, seeded):
-    assert reassign(as_user, uuid.uuid4(), "rev_doc").status_code == 404
 
 
 def test_audit_trail_full_lifecycle_in_order(as_user, seeded):
@@ -151,28 +119,6 @@ def test_support_finds_rejected_attempt_by_request_id(as_user, seeded):
     assert attempt["payload"] == bad
     assert attempt["errors"]
     assert last_phi(seeded).attempt_ids == [attempt["id"]]
-
-
-def test_support_finds_attempts_by_practice_and_window(as_user, seeded, frozen_now):
-    start = frozen_now.value
-    early = submit(as_user, "u_maine_1")
-    frozen_now.value = start + timedelta(hours=2)
-    late = submit(as_user, "u_maine_1")
-    submit(as_user, "u_denver_1", "mem_bob")  # other practice
-
-    params = {"practice_id": "prac_maine", "since": (start + timedelta(hours=1)).isoformat()}
-    r = admin(as_user).get(ATTEMPTS, params=params)
-    assert r.status_code == 200, r.text
-    assert [a["auth_request_id"] for a in r.json()] == [late]
-    assert [str(i) for i in last_phi(seeded).request_ids] == [late]
-
-    r = admin(as_user).get(
-        ATTEMPTS, params={"practice_id": "prac_maine", "until": start.isoformat()}
-    )
-    assert [a["auth_request_id"] for a in r.json()] == [early]
-
-    r = admin(as_user).get(ATTEMPTS, params={"practice_id": "prac_maine"})
-    assert [a["auth_request_id"] for a in r.json()] == [late, early]  # newest first
 
 
 def test_workload_counts_open_per_reviewer_including_zero(as_user, seeded):

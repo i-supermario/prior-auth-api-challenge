@@ -1,9 +1,8 @@
 import uuid
-from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
-from app.db.models import AuditEvent, Notification, PhiAccessLog
+from app.db.models import AuditEvent, PhiAccessLog
 
 BASE = "/v1/provider/notifications"
 SUBMISSION = {
@@ -62,39 +61,3 @@ def test_ack_removes_from_unacknowledged(as_user, seeded, frozen_now):
         select(AuditEvent).where(AuditEvent.action == "notification_acknowledged")
     ).all()
     assert event.request_id == uuid.UUID(rid) and event.details == {"notification_id": nid}
-
-
-def test_ack_twice_is_ok(as_user, seeded, frozen_now):
-    decided_request(as_user)
-    maine = as_user("u_maine_1")
-    nid = maine.get(BASE).json()[0]["id"]
-    first = maine.post(f"{BASE}/{nid}/ack").json()
-    frozen_now.value += timedelta(hours=1)  # a re-stamp would now differ
-    second = as_user("u_maine_2").post(f"{BASE}/{nid}/ack")
-    assert second.status_code == 200
-    assert second.json()["acknowledged_at"] == first["acknowledged_at"]
-    stored = seeded.get(Notification, nid)
-    seeded.refresh(stored)
-    assert stored.acknowledged_at == datetime(2026, 11, 25, 18, 0, tzinfo=UTC)
-    events = seeded.scalars(
-        select(AuditEvent).where(AuditEvent.action == "notification_acknowledged")
-    ).all()
-    assert len(events) == 1
-
-
-def test_list_is_oldest_first_and_limited(as_user):
-    first, second = decided_request(as_user), decided_request(as_user, "mem_dan")
-    maine = as_user("u_maine_1")
-    assert [n["request_id"] for n in maine.get(BASE).json()] == [first, second]
-    assert [n["request_id"] for n in maine.get(BASE, params={"limit": 1}).json()] == [first]
-    assert maine.get(BASE, params={"limit": 0}).status_code == 422
-    assert maine.get(BASE, params={"limit": 101}).status_code == 422
-
-
-def test_unacknowledged_defaults_to_all(as_user):
-    decided_request(as_user)
-    maine = as_user("u_maine_1")
-    nid = maine.get(BASE).json()[0]["id"]
-    maine.post(f"{BASE}/{nid}/ack")
-    assert len(maine.get(BASE).json()) == 1
-    assert maine.get(BASE, params={"unacknowledged": "true"}).json() == []

@@ -22,11 +22,6 @@ from scripts.make_token import make_token
 from scripts.seed import seed
 
 
-@pytest.fixture
-def client():
-    return TestClient(create_app())
-
-
 def reset_schema() -> None:
     """Drop and rebuild the test schema: append-only tables cannot be truncated."""
     config = Config(str(Path(__file__).parent.parent / "alembic.ini"))

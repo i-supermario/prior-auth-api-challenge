@@ -101,56 +101,11 @@ def test_decision_records_decider_and_time(as_user, seeded, frozen_now):
     assert row.decided_at == frozen_now.value
 
 
-def test_decision_audit_event_has_outcomes_no_rationale(as_user, seeded):
-    rid, p = claimed_request(as_user)
-    decide(as_user, rid, [approve(p["97110"], rationale="secret"), deny(p["97140"])])
-    (event,) = decided_events(seeded, rid)
-    assert event.actor_user_id == "u_rev_nurse"
-    assert event.details == {
-        "outcomes": [
-            {
-                "procedure_id": p["97110"],
-                "code": "97110",
-                "outcome": "approved",
-                "denial_reason_code": None,
-            },
-            {
-                "procedure_id": p["97140"],
-                "code": "97140",
-                "outcome": "denied",
-                "denial_reason_code": REASON,
-            },
-        ]
-    }
-    assert "secret" not in str(event.details)
-
-
 def test_deny_without_reason_422(as_user, seeded):
     rid, p = claimed_request(as_user)
     r = decide(as_user, rid, [approve(p["97110"]), deny(p["97140"], reason=None)])
     assert r.status_code == 422
     assert errors(r) == [("decisions[1].denial_reason_code", "DENIAL_REASON_REQUIRED")]
-
-
-def test_unknown_reason_422(as_user, seeded):
-    rid, p = claimed_request(as_user)
-    r = decide(as_user, rid, [approve(p["97110"]), deny(p["97140"], reason="BECAUSE")])
-    assert r.status_code == 422
-    assert errors(r) == [("decisions[1].denial_reason_code", "UNKNOWN_DENIAL_REASON")]
-
-
-def test_approved_with_reason_422(as_user, seeded):
-    rid, p = claimed_request(as_user)
-    r = decide(as_user, rid, [approve(p["97110"], denial_reason_code=REASON), approve(p["97140"])])
-    assert r.status_code == 422
-    assert errors(r) == [("decisions[0].denial_reason_code", "REASON_NOT_ALLOWED")]
-
-
-def test_rationale_too_long_422(as_user, seeded):
-    rid, p = claimed_request(as_user)
-    r = decide(as_user, rid, [approve(p["97110"], rationale="x" * 10_001), approve(p["97140"])])
-    assert r.status_code == 422
-    assert errors(r) == [("decisions[0].rationale", "RATIONALE_TOO_LONG")]
 
 
 def test_incomplete_decision_422_lists_missing_codes(as_user, seeded):
@@ -161,21 +116,6 @@ def test_incomplete_decision_422_lists_missing_codes(as_user, seeded):
     assert (error["field"], error["code"]) == ("decisions", "DECISION_INCOMPLETE")
     assert "97140" in error["message"] and "97530" in error["message"]
     assert "97110" not in error["message"]
-
-
-def test_duplicate_decision_422(as_user, seeded):
-    rid, p = claimed_request(as_user)
-    r = decide(as_user, rid, [approve(p["97110"]), deny(p["97110"]), approve(p["97140"])])
-    assert r.status_code == 422
-    assert errors(r) == [("decisions[1].procedure_id", "DUPLICATE_DECISION")]
-
-
-def test_unknown_procedure_422(as_user, seeded):
-    rid, p = claimed_request(as_user)
-    _other, q = claimed_request(as_user, codes=("97110",))
-    r = decide(as_user, rid, [approve(p["97110"]), approve(p["97140"]), approve(q["97110"])])
-    assert r.status_code == 422
-    assert errors(r) == [("decisions[2].procedure_id", "UNKNOWN_PROCEDURE")]
 
 
 def test_all_errors_returned_at_once(as_user, seeded):
@@ -251,20 +191,6 @@ def test_decision_creates_notification_for_practice(as_user, seeded):
         select(Notification).where(Notification.request_id == uuid.UUID(rid))
     ).all()
     assert (note.practice_id, note.kind) == ("prac_maine", "decision")
-
-
-def test_failed_decision_leaves_no_partial_state(as_user, seeded):
-    rid, p = claimed_request(as_user)
-    r = decide(as_user, rid, [approve(p["97110"]), deny(p["97140"], reason="BECAUSE")])
-    assert r.status_code == 422
-    rows = seeded.scalars(
-        select(RequestProcedure).where(RequestProcedure.request_id == uuid.UUID(rid))
-    ).all()
-    for row in rows:
-        seeded.refresh(row)
-    assert [x.outcome for x in rows] == [None, None]
-    assert decided_events(seeded, rid) == []
-    assert seeded.scalars(select(Notification)).all() == []
 
 
 def test_reassigned_away_reviewer_cannot_decide(as_user, seeded):

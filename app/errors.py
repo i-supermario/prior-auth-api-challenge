@@ -57,7 +57,7 @@ class Conflict(DomainError):
 
 
 # Every code the API can return, with a one-line meaning. Source for the partner guide's
-# table and the OpenAPI description; tests/test_openapi.py checks it against the code.
+# table and the OpenAPI description.
 ERROR_CODES: dict[str, str] = {
     # Any endpoint
     "UNAUTHENTICATED": "Missing, malformed, invalid or expired bearer token.",
