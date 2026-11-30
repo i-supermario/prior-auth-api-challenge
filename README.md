@@ -36,7 +36,7 @@ uv sync && uv run pytest -q
 
 Host-side commands other than the tests (such as `uv run alembic upgrade head`) need `export JWT_SECRET=dev-only-change-me-not-for-production-use`. Other settings are in [.env.example](.env.example).
 
-More: [curl walkthrough](docs/walkthrough.md) · [architecture, limitations, AWS](docs/architecture.md) · [partner guide](docs/partner-guide.md) · [original challenge](docs/CHALLENGE.md)
+More: [curl walkthrough](docs/walkthrough.md) · [partner guide](docs/partner-guide.md) · [design](docs/2026-11-25-prior-auth-api-design.md) · [build plan](docs/2026-11-25-prior-auth-api.md) · [original challenge](docs/CHALLENGE.md)
 
 ## Layers
 

@@ -1,6 +1,6 @@
 # Prior Authorization API — Design
 
-Date: 2026-11-25 · Status: draft for approval · Source requirements: [../../brief.md](../../brief.md)
+Date: 2026-11-25 · Updated 2026-11-29 to match the code · Source requirements: [CHALLENGE.md](CHALLENGE.md)
 (this doc covers every item in the brief; it is a superset, not a subset)
 
 ## 1. Intent
@@ -41,8 +41,8 @@ it cheap to add, but don't build it), request withdrawal/editing after submit.
 
 Considered:
 - **A. FastAPI + SQLAlchemy 2.0 + Alembic + Pydantic — chosen.** Per-audience
-  routers with per-audience response schemas; one domain service layer; Postgres
-  constraints enforce invariants. Costs ~half a day of plumbing; everything is
+  routers with per-audience response schemas; a service layer (one class per area)
+  over pure rule functions; Postgres constraints enforce invariants. Costs ~half a day of plumbing; everything is
   explicit and explainable.
 - B. Django + DRF — fastest start, but more framework magic to defend line by
   line, and logic tends to spread across serializers/models/signals.
@@ -61,30 +61,44 @@ no deployment is done.
 
 ```
 app/
-  main.py              # app factory, router mounting, error handlers, request-id middleware
+  main.py              # app factory: routers, error handlers, middleware, lifespan
   config.py            # settings from env
-  auth.py              # JWT decode → CurrentUser(user_id, role, member_id|practice_id|reviewer_id)
-  errors.py            # problem+json error types
-  db/models.py, db/session.py
-  domain/              # business rules; no FastAPI imports
-    submission.py      # validate + create request
-    review.py          # queue, claim, decide, conflict check
-    admin.py           # reassign, workload, support lookup
-    audit.py           # record(event) — called inside every mutating transaction
-    visibility.py      # which requests a current_user may see
-  api/                 # one module per audience; thin: auth dependency → domain → schema
-    provider.py  reviewer.py  member.py  admin.py
-    schemas/provider.py  reviewer.py  member.py  admin.py
+  auth.py              # JWT → CurrentUser; require_role and the four role guards
+  errors.py            # DomainError and subclasses, each with an HTTP status and code
+  request_context.py   # route template + X-Request-ID, for audit and PHI logs
+  db/models.py         # SQLAlchemy models and the RequestStatus/Outcome/AuditAction enums
+  db/session.py        # one engine per process; get_db yields a session per request
+  api/                 # HTTP only: one router per audience, role guard on the router
+    office.py  reviewer.py  member.py  admin.py
+    errors.py          # problem+json handlers
+    middleware.py      # request id, one PHI-free log line, 500 safety net
+  services/            # use cases; each class gets session, user, context, audit via DI
+    submission.py      # SubmissionService
+    review.py          # ReviewService: queue, claim, decide
+    request_reads.py   # RequestReadService: list/get for every role, PHI-logged
+    notifications.py   # NotificationService
+    admin.py           # AdminService: reassign, audit trail, attempts, workload
+    audit.py           # AuditService: audit events + PHI access log
+  rules/               # pure business rules: no session; services fetch the data
+    submission.py  decision.py  reassignment.py
+    visibility.py      # visible_requests_query(user): the one "who sees what" query
+    conflict_of_interest.py
+    medical_codes.py   # CPT / HCPCS / ICD-10 formats
+  schemas/             # request/response and query models, per audience
 migrations/            # Alembic
 scripts/seed.py, scripts/make_token.py
 tests/
 docs/partner-guide.md
 ```
 
-Rule: **each audience owns its router and its schemas.** A new audience
-(auditors) = a new router + schema module + role, without touching the others.
-Shared rules live in `domain/` and are role-agnostic except via explicit
-parameters.
+Rules:
+- **Each audience owns its router and its schemas.** A new audience (auditors) =
+  a new router + schema module + role, without touching the others.
+- **Routes do HTTP only.** A route asks for one service (`service: ReviewServiceDep`)
+  and calls one method of the same name; `response_model` picks the fields.
+- **Services run every query and commit.** Rules in `rules/` get plain values and
+  never touch the database; visibility and conflict of interest only *build* SQL
+  conditions that the services run.
 
 ## 5. Identity
 
@@ -95,7 +109,8 @@ parameters.
 - The `users` table maps a user id to role and affiliation (member_id,
   practice_id, or reviewer_id). The token says *who*; the database says *what
   they're attached to*. A token whose role disagrees with the DB is rejected (401).
-- Each router depends on `require_role(...)`; wrong role → 403.
+- Each router applies its guard once, `APIRouter(dependencies=[Depends(office_only)])`;
+  wrong role → 403.
 
 ## 6. Data model
 
@@ -127,7 +142,7 @@ Transactional:
 - `submission_attempts(id, http_request_id, practice_id, user_id, received_at,
   outcome ('accepted'|'rejected'), errors jsonb, payload jsonb,
   prior_auth_request_id nullable)`
-- `notifications(id, practice_id, request_id, kind, created_at, delivered_at nullable)`
+- `notifications(id, practice_id, request_id, kind, created_at, acknowledged_at nullable)`
 
 ### Status machine
 `submitted → in_review → approved | denied | partially_approved`
@@ -181,8 +196,10 @@ Decisions:
   return the original request (200), no new row or audit event; same key with a
   different body → 409.
 
-Every submission, accepted or rejected, writes a `submission_attempts` row in its
-own transaction (so a rejected attempt is still recorded). Errors use
+Every submission, accepted or rejected, writes a `submission_attempts` row. A
+rejection rolls back first, then records and commits the attempt, so it is kept
+and its idempotency key stays free; an accepted attempt commits together with its
+request. Errors use
 `application/problem+json` (RFC 9457) with `type`, `title`, `status`,
 `request_id`, `errors[]`.
 
@@ -208,7 +225,7 @@ own transaction (so a rejected attempt is still recorded). Errors use
 member if that practice is linked to the member. This is deliberately
 conservative (it excludes every patient of the practice, not only ones the
 reviewer saw) because the requirement is "never". It is checked on queue listing,
-on claim, and on admin reassignment.
+on claim, on decision (links can change after a claim) and on admin reassignment.
 
 ## 9. Who sees what
 
@@ -226,7 +243,7 @@ Decisions:
   because a denial with no reason is unhelpful and denial notices usually carry
   one; free-text rationale stays internal.
 - Enforcement: separate response schemas per audience (the member schema has no
-  note/rationale fields) plus a query-level filter in `visibility.py`. A test
+  note/rationale fields) plus a query-level filter, `rules/visibility.py`. A test
   asserts no member response contains those keys.
 - Not-visible requests return **404**, not 403, so existence isn't leaked.
 
@@ -243,16 +260,17 @@ Decisions:
 
 ## 11. Audit (compliance)
 
-- `domain/audit.record_event(...)` is called inside the same transaction as every state
-  change: `submitted`, `claimed`, `reassigned`, `decided` (with per-procedure
-  outcomes in `details`).
+- `AuditService.record_event(...)` is called inside the same transaction as every
+  state change: `submitted`, `claimed`, `reassigned`, `decided` (with per-procedure
+  outcomes in `details`), `notification_acknowledged`.
 - **PHI access log (my call):** every GET that returns PHI (detail *and* list
   endpoints, queue, audit trail, submission attempts) writes **one** row to a
   separate append-only `phi_access_log(id, actor_user_id, actor_role, route,
   http_request_id, request_ids uuid[], attempt_ids bigint[], occurred_at)`.
   One row per HTTP read keeps lists cheap; it's in a separate table so the
-  per-request `audit_events` timeline stays about state changes. Done once in a
-  shared dependency so routers can't forget it.
+  per-request `audit_events` timeline stays about state changes. Each reading
+  service calls `AuditService.log_phi_access`; a test checks that every PHI GET
+  writes exactly one row.
 - Actor = user id + role from the verified token; time = DB `now()`.
 - Append-only enforced by trigger; the decision columns are additionally
   enforced by CHECK constraints, so "approved with no approver" is impossible
@@ -270,7 +288,8 @@ Decisions:
 ## 13. Partners
 
 - All routes under `/v1`. Breaking changes → `/v2`.
-- OpenAPI at `/docs` with examples on every schema and every error code listed.
+- OpenAPI at `/docs` with examples on the request schemas; every error code is
+  listed in the partner guide.
 - `docs/partner-guide.md`: getting a token, idempotency keys and safe retries,
   the error format and full code table, the request lifecycle, notifications.
 
