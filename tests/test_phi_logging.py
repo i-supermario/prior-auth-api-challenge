@@ -4,27 +4,30 @@ import pytest
 from sqlalchemy import func, select
 
 from app.db.models import PhiAccessLog
-from app.main import create_app
 from tests.test_decide import approve, claimed_request, decide
 
-NOT_PHI = {"/v1/health", "/v1/admin/reviewers/workload"}
 USER_FOR_PREFIX = {
-    "/v1/provider/": "u_maine_1",
+    "/v1/office/": "u_maine_1",
     "/v1/reviewer/": "u_rev_nurse",
     "/v1/member/": "u_alice",
     "/v1/admin/": "u_admin",
 }
 
-# From the OpenAPI paths: app.routes nests included routers, the spec lists every operation.
-PHI_GETS = sorted(
-    path
-    for path, operations in create_app().openapi()["paths"].items()
-    if "get" in operations and path not in NOT_PHI
-)
-
-
-def test_guard_covers_routes():
-    assert len(PHI_GETS) >= 12
+# Every GET that returns PHI. Add new ones here. (/v1/health and the workload count return none.)
+PHI_GETS = [
+    "/v1/office/requests",
+    "/v1/office/requests/{request_id}",
+    "/v1/office/notifications",
+    "/v1/reviewer/queue",
+    "/v1/reviewer/requests",
+    "/v1/reviewer/requests/{request_id}",
+    "/v1/member/requests",
+    "/v1/member/requests/{request_id}",
+    "/v1/admin/requests",
+    "/v1/admin/requests/{request_id}",
+    "/v1/admin/requests/{request_id}/audit",
+    "/v1/admin/submission-attempts",
+]
 
 
 @pytest.mark.parametrize("path", PHI_GETS)

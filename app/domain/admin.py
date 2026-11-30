@@ -4,18 +4,18 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.auth import Principal
-from app.db.models import AuthRequest, Reviewer, SubmissionAttempt
+from app.auth import CurrentUser
+from app.db.models import PriorAuthRequest, Reviewer, SubmissionAttempt
 from app.domain import audit
-from app.domain.review import is_conflicted
+from app.domain.review import has_conflict_of_interest
 from app.errors import Conflict, FieldError, Forbidden, NotFound, ValidationFailed
 
 REASON_MAX = 1000
 REASSIGNABLE = ("submitted", "in_review")
 
 
-def _reassign_errors(
-    db: Session, found: AuthRequest, reviewer_id: str, reason: str
+def validate_reassignment(
+    db: Session, found: PriorAuthRequest, reviewer_id: str, reason: str
 ) -> list[FieldError]:
     errors = []
 
@@ -35,17 +35,17 @@ def _reassign_errors(
 
 def reassign(
     db: Session,
-    principal: Principal,
+    current_user: CurrentUser,
     request_id: uuid.UUID,
     reviewer_id: str,
     reason: str,
     now: datetime,
-) -> AuthRequest:
+) -> PriorAuthRequest:
     # Lock first, so a concurrent claim or decision can't slip in between our checks and the write.
     # populate_existing: re-read the row under the lock even if the session already holds it.
     found = db.scalar(
-        select(AuthRequest)
-        .where(AuthRequest.id == request_id)
+        select(PriorAuthRequest)
+        .where(PriorAuthRequest.id == request_id)
         .with_for_update()
         .execution_options(populate_existing=True)
     )
@@ -53,10 +53,10 @@ def reassign(
         raise NotFound("NOT_FOUND", "Request not found.")
     if found.status not in REASSIGNABLE:
         raise Conflict("INVALID_STATE", "A decided request cannot be reassigned.")
-    errors = _reassign_errors(db, found, reviewer_id, reason)
+    errors = validate_reassignment(db, found, reviewer_id, reason)
     if errors:
         raise ValidationFailed("VALIDATION_FAILED", "The reassignment has errors", errors)
-    if is_conflicted(db, reviewer_id, found.member_id):
+    if has_conflict_of_interest(db, reviewer_id, found.member_id):
         raise Forbidden("REVIEWER_CONFLICT", "That reviewer treats this patient.")
 
     previous = found.assigned_reviewer_id
@@ -64,9 +64,9 @@ def reassign(
     found.assigned_reviewer_id = reviewer_id
     found.assigned_at = now
     db.flush()
-    audit.record(
+    audit.record_event(
         db,
-        principal,
+        current_user,
         "reassigned",
         request_id,
         {"from": previous, "to": reviewer_id, "reason": reason},
@@ -74,14 +74,15 @@ def reassign(
     return found
 
 
-def workload(db: Session) -> list[tuple[Reviewer, int]]:
+def reviewer_workload(db: Session) -> list[tuple[Reviewer, int]]:
     """Every reviewer with their count of in_review requests; the outer join keeps zeros."""
-    count = func.count(AuthRequest.id)
+    count = func.count(PriorAuthRequest.id)
     query = (
         select(Reviewer, count)
         .outerjoin(
-            AuthRequest,
-            (AuthRequest.assigned_reviewer_id == Reviewer.id) & (AuthRequest.status == "in_review"),
+            PriorAuthRequest,
+            (PriorAuthRequest.assigned_reviewer_id == Reviewer.id)
+            & (PriorAuthRequest.status == "in_review"),
         )
         .group_by(Reviewer.id)
         .order_by(Reviewer.name, Reviewer.id)
@@ -89,7 +90,7 @@ def workload(db: Session) -> list[tuple[Reviewer, int]]:
     return [(reviewer, n) for reviewer, n in db.execute(query)]
 
 
-def find_attempts(
+def search_submission_attempts(
     db: Session,
     http_request_id: str | None,
     practice_id: str | None,

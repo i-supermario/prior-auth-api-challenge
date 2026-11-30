@@ -3,8 +3,8 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import Principal
-from app.db.models import AuthRequest, Notification
+from app.auth import CurrentUser
+from app.db.models import Notification, PriorAuthRequest
 from app.domain import audit
 from app.errors import NotFound
 
@@ -14,8 +14,8 @@ def list_notifications(
 ) -> list[tuple[Notification, str]]:
     """The practice's notifications with each request's current status, oldest first."""
     query = (
-        select(Notification, AuthRequest.status)
-        .join(AuthRequest, AuthRequest.id == Notification.request_id)
+        select(Notification, PriorAuthRequest.status)
+        .join(PriorAuthRequest, PriorAuthRequest.id == Notification.request_id)
         .where(Notification.practice_id == practice_id)
     )
     if unacknowledged:
@@ -25,15 +25,15 @@ def list_notifications(
 
 
 def acknowledge(
-    db: Session, principal: Principal, notification_id: int, now: datetime
+    db: Session, current_user: CurrentUser, notification_id: int, now: datetime
 ) -> tuple[Notification, str]:
     # FOR UPDATE: two concurrent acks serialize, so only the first writes an audit row.
     row = db.execute(
-        select(Notification, AuthRequest.status)
-        .join(AuthRequest, AuthRequest.id == Notification.request_id)
+        select(Notification, PriorAuthRequest.status)
+        .join(PriorAuthRequest, PriorAuthRequest.id == Notification.request_id)
         .where(
             Notification.id == notification_id,
-            Notification.practice_id == principal.practice_id,
+            Notification.practice_id == current_user.practice_id,
         )
         .with_for_update(of=Notification)
     ).first()
@@ -42,9 +42,9 @@ def acknowledge(
     notification, status = row
     if notification.acknowledged_at is None:
         notification.acknowledged_at = now
-        audit.record(
+        audit.record_event(
             db,
-            principal,
+            current_user,
             "notification_acknowledged",
             notification.request_id,
             {"notification_id": notification.id},

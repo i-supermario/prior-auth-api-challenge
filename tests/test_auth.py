@@ -5,14 +5,14 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from app.auth import Principal, Role, require_role
+from app.auth import CurrentUser, Role, require_role
 from app.db.session import get_db
 from app.errors import DomainError
 from app.main import domain_error_handler, request_context_middleware
 from scripts.make_token import make_token
 
 ADMIN_ONLY = Depends(require_role(Role.admin))
-OFFICE_ONLY = Depends(require_role(Role.provider_office))
+OFFICE_ONLY = Depends(require_role(Role.office))
 
 
 @pytest.fixture
@@ -23,12 +23,12 @@ def guarded(seeded):
     app.add_exception_handler(DomainError, domain_error_handler)
 
     @app.get("/admin-only")
-    def admin_only(principal: Principal = ADMIN_ONLY):
-        return {"user_id": principal.user_id, "practice_id": principal.practice_id}
+    def admin_only(current_user: CurrentUser = ADMIN_ONLY):
+        return {"user_id": current_user.user_id, "practice_id": current_user.practice_id}
 
     @app.get("/office-only")
-    def office_only(principal: Principal = OFFICE_ONLY):
-        return {"user_id": principal.user_id, "practice_id": principal.practice_id}
+    def office_only(current_user: CurrentUser = OFFICE_ONLY):
+        return {"user_id": current_user.user_id, "practice_id": current_user.practice_id}
 
     app.dependency_overrides[get_db] = lambda: seeded
     return TestClient(app)

@@ -1,12 +1,8 @@
 from pydantic import BaseModel, ConfigDict
 
+from app.errors import FieldError
+
 PROBLEM_JSON = "application/problem+json"
-
-
-class ProblemFieldError(BaseModel):
-    field: str
-    code: str
-    message: str
 
 
 class Problem(BaseModel):
@@ -29,7 +25,7 @@ class Problem(BaseModel):
     status: int
     detail: str
     request_id: str
-    errors: list[ProblemFieldError]
+    errors: list[FieldError]
 
 
 _DESCRIPTIONS = {
@@ -50,6 +46,6 @@ PROBLEM_RESPONSES = {
 }
 
 
-def problems(*statuses: int) -> dict:
+def error_responses(*statuses: int) -> dict:
     """The `responses=` entry for a route: only the statuses it can actually return."""
     return {s: PROBLEM_RESPONSES[s] for s in statuses}

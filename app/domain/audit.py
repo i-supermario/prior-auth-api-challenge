@@ -2,7 +2,7 @@ import uuid
 
 from sqlalchemy.orm import Session
 
-from app.auth import Principal
+from app.auth import CurrentUser
 from app.db.models import AuditEvent, PhiAccessLog
 
 AUDIT_ACTIONS = frozenset(
@@ -10,16 +10,16 @@ AUDIT_ACTIONS = frozenset(
 )
 
 
-def record(
-    db: Session, principal: Principal, action: str, request_id: uuid.UUID | None, details: dict
+def record_event(
+    db: Session, current_user: CurrentUser, action: str, request_id: uuid.UUID | None, details: dict
 ) -> AuditEvent:
     """Add an audit event in the caller's transaction. Never commits; occurred_at is set by the DB."""
     if action not in AUDIT_ACTIONS:
         raise ValueError(f"Unknown audit action: {action!r}")
     event = AuditEvent(
         request_id=request_id,
-        actor_user_id=principal.user_id,
-        actor_role=principal.role.value,
+        actor_user_id=current_user.user_id,
+        actor_role=current_user.role.value,
         action=action,
         details=details,
     )
@@ -30,7 +30,7 @@ def record(
 
 def log_phi_access(
     db: Session,
-    principal: Principal,
+    current_user: CurrentUser,
     route: str,
     http_request_id: str,
     request_ids: list[uuid.UUID] | None = None,
@@ -39,8 +39,8 @@ def log_phi_access(
     """Add one phi_access_log row for an HTTP call that returned PHI. Never commits."""
     db.add(
         PhiAccessLog(
-            actor_user_id=principal.user_id,
-            actor_role=principal.role.value,
+            actor_user_id=current_user.user_id,
+            actor_role=current_user.role.value,
             route=route,
             http_request_id=http_request_id,
             request_ids=request_ids or [],

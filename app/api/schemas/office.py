@@ -37,7 +37,7 @@ class SubmissionIn(BaseModel):
 
 
 # The office sees outcomes and denial codes, but not reviewer identity or rationale.
-class ProcedureOut(BaseModel):
+class OfficeProcedureOut(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
@@ -58,7 +58,7 @@ class ProcedureOut(BaseModel):
     denial_reason_code: str | None
 
 
-class RequestOut(BaseModel):
+class OfficeRequestOut(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
@@ -93,7 +93,7 @@ class RequestOut(BaseModel):
     clinical_note: str | None
     submitted_at: datetime
     decided_at: datetime | None
-    procedures: list[ProcedureOut]
+    procedures: list[OfficeProcedureOut]
 
 
 class NotificationOut(BaseModel):

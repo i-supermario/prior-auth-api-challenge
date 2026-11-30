@@ -15,7 +15,7 @@
 ## Global Constraints
 
 - All routes under `/v1`. Health check at `/v1/health` (no auth).
-- Roles are exactly: `member`, `provider_office`, `reviewer`, `admin`.
+- Roles are exactly: `member`, `office`, `reviewer`, `admin`.
 - Request statuses are exactly: `submitted`, `in_review`, `approved`, `denied`, `partially_approved`.
 - Every error response is `application/problem+json`: `{type, title, status, detail, request_id, errors: [{field, code, message}]}`; `type` = `urn:priorauth:error:<CODE>`.
 - Validation returns **all** errors at once, never only the first.
@@ -25,7 +25,7 @@
 - Requests the caller may not see → 404 (`NOT_FOUND`), never 403.
 - "Today" for date rules = the submitting practice's local date (`practices.timezone`, IANA).
 - Current time comes only from the `get_now()` dependency (tests override it). No `datetime.now()` elsewhere.
-- Seed entity ids are readable text (`mem_alice`, `prac_maine`); `auth_requests.id` is UUID.
+- Seed entity ids are readable text (`mem_alice`, `prac_maine`); `prior_auth_requests.id` is UUID.
 - Synthetic data only.
 - Config only via env vars: `DATABASE_URL`, `TEST_DATABASE_URL`, `JWT_SECRET`, `LOG_LEVEL`.
 
@@ -48,15 +48,15 @@ app/
   config.py               Settings (pydantic-settings)
   clock.py                get_now() -> datetime (UTC, tz-aware)
   errors.py               FieldError, DomainError + subclasses, handlers
-  auth.py                 Role, Principal, get_principal, require_role
+  auth.py                 Role, CurrentUser, get_current_user, require_role
   db/session.py           engine, SessionLocal, get_db
   db/models.py            all ORM models
   domain/codes.py         normalize_code, classify_procedure_code, is_valid_icd10
   domain/audit.py         record, log_phi_access
   domain/submission.py    local_today, validate_submission, submit
-  domain/visibility.py    visible_requests, get_visible
-  domain/review.py        is_conflicted, list_queue, claim, decide
-  domain/admin.py         reassign, workload, find_attempts
+  domain/visibility.py    visible_requests_query, get_visible_request
+  domain/review.py        has_conflict_of_interest, list_queue, claim, decide
+  domain/admin.py         reassign, workload, search_submission_attempts
   domain/notifications.py list_notifications, acknowledge
   api/provider.py  api/reviewer.py  api/member.py  api/admin.py
   api/schemas/common.py provider.py reviewer.py member.py admin.py
@@ -117,8 +117,8 @@ def test_unknown_route_is_problem_json(client):
 **Interfaces:**
 - Produces:
   - `get_db() -> Iterator[Session]`.
-  - ORM classes `Member, Practice, Provider, MemberPracticeLink, Coverage, Reviewer, User, DenialReason, AuthRequest, RequestProcedure, AuditEvent, PhiAccessLog, SubmissionAttempt, Notification`, with columns exactly as in spec §6. Additional columns: `auth_requests.idempotency_body_hash text`, `notifications.acknowledged_at` (in place of `delivered_at`), and `request_procedures.code_system` inferred by the code (Task 5).
-  - `AuthRequest.procedures: list[RequestProcedure]` (ordered by id).
+  - ORM classes `Member, Practice, Provider, MemberPracticeLink, Coverage, Reviewer, User, DenialReason, PriorAuthRequest, RequestProcedure, AuditEvent, PhiAccessLog, SubmissionAttempt, Notification`, with columns exactly as in spec §6. Additional columns: `prior_auth_requests.idempotency_body_hash text`, `notifications.acknowledged_at` (in place of `delivered_at`), and `request_procedures.code_system` inferred by the code (Task 5).
+  - `PriorAuthRequest.procedures: list[RequestProcedure]` (ordered by id).
   - Fixture `db`: one Session per test, bound to a connection with an outer transaction that is rolled back after the test (`join_transaction_mode="create_savepoint"`). Alembic runs `upgrade head` once per test session against `TEST_DATABASE_URL`.
 - Migration DDL must include:
   - `CHECK (status IN (...five...))`
@@ -129,7 +129,7 @@ def test_unknown_route_is_problem_json(client):
   - `UNIQUE (request_id, code)`, `UNIQUE (practice_id, idempotency_key)`
   - `users` CHECK: exactly the affiliation column that matches `role` is non-null (admin has none).
   - Trigger `forbid_mutation()` raising `'append-only table'` on UPDATE/DELETE of `audit_events` and `phi_access_log`.
-  - Trigger on `auth_requests` that raises `'decided request is final'` when `OLD.status` is terminal. Trigger on `request_procedures` that raises the same error when its parent request is terminal. Ordering consequence for Task 9: update procedures first, then the request row.
+  - Trigger on `prior_auth_requests` that raises `'decided request is final'` when `OLD.status` is terminal. Trigger on `request_procedures` that raises the same error when its parent request is terminal. Ordering consequence for Task 9: update procedures first, then the request row.
 
 - [ ] **Step 1: Write failing tests** in `tests/test_db_invariants.py`. Insert minimal rows directly with the ORM, then flush. Use `pytest.raises(IntegrityError)` for CHECKs and `pytest.raises(DBAPIError, match="...")` for triggers:
 
@@ -162,9 +162,9 @@ def test_decided_procedure_is_final(db, decided_request_row): ... # change outco
 - Produces:
   - `scripts.seed.seed(db: Session, today: date) -> None`, idempotent (it truncates the seed tables first).
   - `app.auth.Role(StrEnum)` with the four roles.
-  - `@dataclass(frozen=True) Principal(user_id: str, role: Role, member_id: str | None, practice_id: str | None, reviewer_id: str | None)`.
-  - `get_principal(request, db) -> Principal`: decodes the HS256 bearer token (`sub`, `role`, `exp`), loads `users`, and raises `Unauthenticated` if the header is missing or malformed, the token is expired or badly signed, the user is unknown, or the token role ≠ the DB role.
-  - `require_role(*roles: Role) -> Callable[..., Principal]`, a FastAPI dependency that raises `Forbidden(code="WRONG_ROLE")`.
+  - `@dataclass(frozen=True) CurrentUser(user_id: str, role: Role, member_id: str | None, practice_id: str | None, reviewer_id: str | None)`.
+  - `get_current_user(request, db) -> CurrentUser`: decodes the HS256 bearer token (`sub`, `role`, `exp`), loads `users`, and raises `Unauthenticated` if the header is missing or malformed, the token is expired or badly signed, the user is unknown, or the token role ≠ the DB role.
+  - `require_role(*roles: Role) -> Callable[..., CurrentUser]`, a FastAPI dependency that raises `Forbidden(code="WRONG_ROLE")`.
   - `scripts.make_token.make_token(user_id: str, role: str, hours: int = 24) -> str`.
   - Fixtures: `seeded` (runs `seed(db, date(2026, 11, 25))`), `frozen_now` (overrides `get_now` to `2026-11-25T18:00:00Z`; tests can set `frozen_now.value`), `as_user(user_id) -> TestClient` (with Bearer header, sharing the test `db` through a `get_db` override).
 - Seed contents (exact ids, since later tests rely on them). `T` = `today`:
@@ -192,7 +192,7 @@ def test_decided_procedure_is_final(db, decided_request_row): ... # change outco
 - [ ] **Step 1: Write failing tests** in `tests/test_auth.py`. Each one mounts a throwaway route on a test app guarded by `require_role(Role.admin)`:
 
 ```python
-def test_valid_token_yields_principal(...): assert principal.practice_id == "prac_maine"   # for u_maine_1
+def test_valid_token_yields_principal(...): assert current_user.practice_id == "prac_maine"   # for u_maine_1
 def test_missing_header_401(...):       assert r.status_code == 401 and r.json()["errors"] == [] and r.json()["type"].endswith("UNAUTHENTICATED")
 def test_expired_token_401(...): ...
 def test_bad_signature_401(...): ...
@@ -214,10 +214,10 @@ def test_seed_is_idempotent(db): seed(db, T); seed(db, T); assert db.scalar(sele
 - Create: `app/domain/audit.py`, `tests/test_audit.py`
 
 **Interfaces:**
-- Consumes: `Principal`, models.
+- Consumes: `CurrentUser`, models.
 - Produces:
-  - `record(db: Session, principal: Principal, action: str, request_id: UUID | None, details: dict) -> AuditEvent`: adds the event without committing (the caller's transaction owns it). `action` is one of `submitted`, `claimed`, `reassigned`, `decided`, `notification_acknowledged`.
-  - `log_phi_access(db: Session, principal: Principal, route: str, http_request_id: str, request_ids: list[UUID] = [], attempt_ids: list[int] = []) -> None`.
+  - `record(db: Session, current_user: CurrentUser, action: str, request_id: UUID | None, details: dict) -> AuditEvent`: adds the event without committing (the caller's transaction owns it). `action` is one of `submitted`, `claimed`, `reassigned`, `decided`, `notification_acknowledged`.
+  - `log_phi_access(db: Session, current_user: CurrentUser, route: str, http_request_id: str, request_ids: list[UUID] = [], attempt_ids: list[int] = []) -> None`.
 - [ ] **Step 1: Write failing tests:** `test_record_adds_event_with_actor_and_db_time` (actor_user_id and actor_role match, and `occurred_at` is set by the DB) and `test_log_phi_access_stores_ids`.
 - [ ] **Step 2:** Run them. Expected: FAIL. **Step 3:** Implement. **Step 4:** Run them. Expected: PASS.
 - [ ] **Step 5:** Commit: `feat: audit and phi access recording`
@@ -227,14 +227,14 @@ def test_seed_is_idempotent(db): seed(db, T); seed(db, T); assert db.scalar(sele
 ### Task 5: Submission validation rules (pure domain)
 
 **Files:**
-- Create: `app/domain/codes.py`, `app/domain/submission.py` (validation part), `app/api/schemas/provider.py` (input models), `tests/test_submission_rules.py`
+- Create: `app/domain/medical_codes.py`, `app/domain/submission.py` (validation part), `app/api/schemas/office.py` (input models), `tests/test_submission_rules.py`
 
 **Interfaces:**
 - Produces:
   - `codes.normalize_code(raw: str) -> str` (strip, then upper).
   - `codes.classify_procedure_code(code: str) -> Literal["CPT","HCPCS"] | None`, with CPT `^\d{4}[0-9FT]$` and HCPCS `^[A-V]\d{4}$`.
   - `codes.is_valid_icd10(code: str) -> bool`, with `^[A-TV-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$`.
-  - `schemas.provider.ProcedureIn(code: str, units: int, units_confirmed: bool = False)`.
+  - `schemas.office.ProcedureIn(code: str, units: int, units_confirmed: bool = False)`.
   - `SubmissionIn(member_id: str, diagnosis_code: str, date_of_service: date, procedures: list[ProcedureIn], clinical_note: str | None = None)`. Pydantic checks types only; every business rule lives in the domain.
   - `submission.local_today(tz: str, now: datetime) -> date`.
   - `submission.validate_submission(db: Session, practice: Practice, payload: SubmissionIn, today: date) -> list[FieldError]`, which returns all errors. Field paths: `member_id`, `date_of_service`, `diagnosis_code`, `procedures`, `procedures[<i>].code`, `procedures[<i>].units`, `clinical_note`. Error codes and messages follow spec §7 exactly. Messages name the offending value and say how to fix it. If the member isn't linked, skip the coverage check.
@@ -283,28 +283,28 @@ def test_all_errors_returned_together(): set(codes) == {"DATE_IN_PAST","INVALID_
 ### Task 6: Submit endpoint, idempotency, submission attempts
 
 **Files:**
-- Create: `app/api/provider.py` (POST only for now), `app/api/schemas/common.py`, `tests/test_submit_api.py`
+- Create: `app/api/office.py` (POST only for now), `app/api/schemas/common.py`, `tests/test_submit_api.py`
 - Modify: `app/domain/submission.py`, `app/main.py` (mount the provider router)
 
 **Interfaces:**
-- Consumes: `validate_submission`, `local_today`, `record`, `require_role(Role.provider_office)`, `get_now`.
+- Consumes: `validate_submission`, `local_today`, `record`, `require_role(Role.office)`, `get_now`.
 - Produces:
-  - `submission.submit(db: Session, principal: Principal, payload: SubmissionIn, idempotency_key: str | None, http_request_id: str, now: datetime) -> tuple[AuthRequest, bool]`, where the bool is `created`. It raises `ValidationFailed(errors=...)` or `Conflict(code="IDEMPOTENCY_KEY_REUSED")`.
-  - `schemas.provider.RequestOut`: `id, member_id, practice_id, status, diagnosis_code, date_of_service, clinical_note, submitted_at, decided_at, procedures: list[ProcedureOut(id, code, code_system, units, outcome, denial_reason_code)]`. It has no rationale field and no reviewer field.
-  - Route `POST /v1/provider/requests` returns 201 for a new request and 200 for an idempotent replay.
-- Transaction boundaries: the `submission_attempts` row is written in the same session: on rejection the main transaction is rolled back first, then the attempt is written and committed, so rejections are kept. The accepted path writes `auth_requests`, `request_procedures` and audit `submitted` (details: procedure codes and units, no note) in the main transaction. The body hash is sha256 over `payload.model_dump_json()` after normalization.
+  - `submission.submit(db: Session, current_user: CurrentUser, payload: SubmissionIn, idempotency_key: str | None, http_request_id: str, now: datetime) -> tuple[PriorAuthRequest, bool]`, where the bool is `created`. It raises `ValidationFailed(errors=...)` or `Conflict(code="IDEMPOTENCY_KEY_REUSED")`.
+  - `schemas.office.OfficeRequestOut`: `id, member_id, practice_id, status, diagnosis_code, date_of_service, clinical_note, submitted_at, decided_at, procedures: list[OfficeProcedureOut(id, code, code_system, units, outcome, denial_reason_code)]`. It has no rationale field and no reviewer field.
+  - Route `POST /v1/office/requests` returns 201 for a new request and 200 for an idempotent replay.
+- Transaction boundaries: the `submission_attempts` row is written in the same session: on rejection the main transaction is rolled back first, then the attempt is written and committed, so rejections are kept. The accepted path writes `prior_auth_requests`, `request_procedures` and audit `submitted` (details: procedure codes and units, no note) in the main transaction. The body hash is sha256 over `payload.model_dump_json()` after normalization.
 - Rejected submissions don't reserve the idempotency key.
 
 - [ ] **Step 1: Write failing tests:**
 
 ```python
 def test_submit_creates_request(as_user, seeded, frozen_now):
-    r = as_user("u_maine_1").post("/v1/provider/requests", json=VALID_ALICE)
+    r = as_user("u_maine_1").post("/v1/office/requests", json=VALID_ALICE)
     assert r.status_code == 201 and r.json()["status"] == "submitted"
 def test_submit_writes_audit_event(...): actions == ["submitted"], actor_user_id == "u_maine_1"
 def test_rejection_is_problem_json_with_all_errors(...): r.status_code == 422; {e["code"] for e in r.json()["errors"]} == {...}
 def test_rejected_attempt_is_recorded(...): attempt.outcome == "rejected"; attempt.errors[0]["code"] == ...; attempt.http_request_id == r.headers["X-Request-ID"]
-def test_accepted_attempt_links_request(...): attempt.auth_request_id == UUID(r.json()["id"])
+def test_accepted_attempt_links_request(...): attempt.prior_auth_request_id == UUID(r.json()["id"])
 def test_idempotent_replay_returns_same_request(...): second.status_code == 200 and second.json()["id"] == first.json()["id"]; one audit event
 def test_idempotency_key_reuse_with_different_body_409(...)
 def test_rejected_submission_does_not_reserve_key(...): fix the body, reuse the key → 201
@@ -321,17 +321,17 @@ def test_malformed_json_422_problem(...): field == "procedures.0.units" for unit
 
 **Files:**
 - Create: `app/domain/visibility.py`, `tests/test_visibility.py`
-- Modify: `app/api/provider.py`
+- Modify: `app/api/office.py`
 
 **Interfaces:**
 - Produces:
-  - `visible_requests(principal: Principal) -> Select[tuple[AuthRequest]]`:
-    - member: `member_id = principal.member_id`
-    - provider_office: `practice_id = principal.practice_id`
-    - reviewer: `assigned_reviewer_id = principal.reviewer_id OR decided_by_reviewer_id = principal.reviewer_id`
+  - `visible_requests_query(current_user: CurrentUser) -> Select[tuple[PriorAuthRequest]]`:
+    - member: `member_id = current_user.member_id`
+    - office: `practice_id = current_user.practice_id`
+    - reviewer: `assigned_reviewer_id = current_user.reviewer_id OR decided_by_reviewer_id = current_user.reviewer_id`
     - admin: all
-  - `get_visible(db: Session, principal: Principal, request_id: UUID) -> AuthRequest`, which raises `NotFound`.
-  - Routes `GET /v1/provider/requests` (query `status?`, `limit=50`, `offset=0`) and `GET /v1/provider/requests/{id}`. Both call `log_phi_access`.
+  - `get_visible_request(db: Session, current_user: CurrentUser, request_id: UUID) -> PriorAuthRequest`, which raises `NotFound`.
+  - Routes `GET /v1/office/requests` (query `status?`, `limit=50`, `offset=0`) and `GET /v1/office/requests/{id}`. Both call `log_phi_access`.
 - [ ] **Step 1: Write failing tests:** `test_office_sees_own_practice_requests_including_colleagues` (u_maine_2 sees u_maine_1's request), `test_office_cannot_see_other_practice_request_for_shared_patient` (mem_dan: a Hawaii request is invisible to Maine, which gets 404), `test_list_logs_one_phi_access_row_with_all_ids`, `test_detail_logs_phi_access`.
 - [ ] **Step 2:** Run them. Expected: FAIL. **Step 3:** Implement. **Step 4:** Run them. Expected: PASS.
 - [ ] **Step 5:** Commit: `feat: request visibility and provider reads`
@@ -346,10 +346,10 @@ def test_malformed_json_422_problem(...): field == "procedures.0.units" for unit
 
 **Interfaces:**
 - Produces:
-  - `is_conflicted(db: Session, reviewer_id: str, member_id: str) -> bool`: true if the reviewer's `practice_id` is in `member_practice_links` for that member.
-  - `list_queue(db: Session, reviewer_id: str, limit: int, offset: int) -> list[AuthRequest]`: status `submitted`, ordered by `submitted_at`, conflicted requests excluded in SQL.
-  - `claim(db: Session, principal: Principal, request_id: UUID, now: datetime) -> AuthRequest`. It checks the conflict first and raises `Forbidden(code="REVIEWER_CONFLICT")`. It then runs an atomic `UPDATE auth_requests SET status='in_review', assigned_reviewer_id=:r, assigned_at=:now WHERE id=:id AND status='submitted' RETURNING id`; zero rows means `NotFound` if the request doesn't exist, otherwise `Conflict(code="ALREADY_CLAIMED")`. It writes audit `claimed`.
-  - `schemas.reviewer.ReviewerRequestOut` = `RequestOut` fields plus `assigned_reviewer_id` and per-procedure `rationale`.
+  - `has_conflict_of_interest(db: Session, reviewer_id: str, member_id: str) -> bool`: true if the reviewer's `practice_id` is in `member_practice_links` for that member.
+  - `list_queue(db: Session, reviewer_id: str, limit: int, offset: int) -> list[PriorAuthRequest]`: status `submitted`, ordered by `submitted_at`, conflicted requests excluded in SQL.
+  - `claim(db: Session, current_user: CurrentUser, request_id: UUID, now: datetime) -> PriorAuthRequest`. It checks the conflict first and raises `Forbidden(code="REVIEWER_CONFLICT")`. It then runs an atomic `UPDATE prior_auth_requests SET status='in_review', assigned_reviewer_id=:r, assigned_at=:now WHERE id=:id AND status='submitted' RETURNING id`; zero rows means `NotFound` if the request doesn't exist, otherwise `Conflict(code="ALREADY_CLAIMED")`. It writes audit `claimed`.
+  - `schemas.reviewer.ReviewerRequestOut` = `OfficeRequestOut` fields plus `assigned_reviewer_id` and per-procedure `rationale`.
   - Routes: `GET /v1/reviewer/queue`, `POST /v1/reviewer/requests/{id}/claim`, `GET /v1/reviewer/requests`, `GET /v1/reviewer/requests/{id}`. The GETs log PHI access.
 - [ ] **Step 1: Write failing tests:**
   - `test_queue_oldest_first`
@@ -377,10 +377,10 @@ def test_malformed_json_422_problem(...): field == "procedures.0.units" for unit
 **Interfaces:**
 - Produces:
   - `schemas.reviewer.ProcedureDecisionIn(procedure_id: int, outcome: Literal["approved","denied"], denial_reason_code: str | None = None, rationale: str | None = None)` and `DecisionIn(decisions: list[ProcedureDecisionIn])`.
-  - `review.decide(db: Session, principal: Principal, request_id: UUID, body: DecisionIn, now: datetime) -> AuthRequest`. Checks, in order:
+  - `review.decide(db: Session, current_user: CurrentUser, request_id: UUID, body: DecisionIn, now: datetime) -> PriorAuthRequest`. Checks, in order:
     1. visible (`NotFound`)
     2. `status == 'in_review'`, else `Conflict(code="INVALID_STATE")`
-    3. assignee == principal, else `Forbidden(code="NOT_ASSIGNEE")`
+    3. assignee == current_user, else `Forbidden(code="NOT_ASSIGNEE")`
     4. body checks, collecting all errors into `ValidationFailed`:
        - `UNKNOWN_PROCEDURE` (`decisions[i].procedure_id`)
        - `DUPLICATE_DECISION`
@@ -438,15 +438,15 @@ def test_malformed_json_422_problem(...): field == "procedures.0.units" for unit
 
 **Interfaces:**
 - Produces:
-  - `admin.reassign(db: Session, principal: Principal, request_id: UUID, reviewer_id: str, reason: str, now: datetime) -> AuthRequest`. It is allowed from `submitted` (which becomes `in_review`) or `in_review`. It raises:
+  - `admin.reassign(db: Session, current_user: CurrentUser, request_id: UUID, reviewer_id: str, reason: str, now: datetime) -> PriorAuthRequest`. It is allowed from `submitted` (which becomes `in_review`) or `in_review`. It raises:
     - `ValidationFailed` with field `reviewer_id` (`UNKNOWN_REVIEWER`, `ALREADY_ASSIGNED`) or field `reason` (`REASON_REQUIRED`)
     - `Forbidden(code="REVIEWER_CONFLICT")`
     - `Conflict(code="INVALID_STATE")` for terminal requests
 
     It writes audit `reassigned` with details `{from, to, reason}`.
-  - `admin.workload(db: Session) -> list[tuple[Reviewer, int]]`: every reviewer, with a count of `in_review` requests assigned to them (0 included).
-  - `admin.find_attempts(db: Session, http_request_id: str | None, practice_id: str | None, user_id: str | None, since: datetime | None, until: datetime | None, limit: int) -> list[SubmissionAttempt]`, newest first.
-  - Schemas: `AdminRequestOut` (everything, including rationale and reviewer ids), `AuditEventOut`, `SubmissionAttemptOut`, `WorkloadOut(reviewer_id, name, open_requests)`.
+  - `admin.reviewer_workload(db: Session) -> list[tuple[Reviewer, int]]`: every reviewer, with a count of `in_review` requests assigned to them (0 included).
+  - `admin.search_submission_attempts(db: Session, http_request_id: str | None, practice_id: str | None, user_id: str | None, since: datetime | None, until: datetime | None, limit: int) -> list[SubmissionAttempt]`, newest first.
+  - Schemas: `AdminRequestOut` (everything, including rationale and reviewer ids), `AuditEventOut`, `SubmissionAttemptOut`, `ReviewerWorkloadOut(reviewer_id, name, open_requests)`.
   - Routes:
     - `GET /v1/admin/requests` (filters `status`, `practice_id`, `reviewer_id`, `member_id`)
     - `GET /v1/admin/requests/{id}`
@@ -478,14 +478,14 @@ def test_malformed_json_422_problem(...): field == "procedures.0.units" for unit
 
 **Files:**
 - Create: `app/domain/notifications.py`, `tests/test_notifications.py`
-- Modify: `app/api/provider.py`, `app/api/schemas/provider.py`
+- Modify: `app/api/office.py`, `app/api/schemas/office.py`
 
 **Interfaces:**
 - Produces:
   - `list_notifications(db: Session, practice_id: str, unacknowledged: bool, limit: int) -> list[Notification]`, oldest first.
-  - `acknowledge(db: Session, principal: Principal, notification_id: int, now: datetime) -> Notification`: `NotFound` if it belongs to another practice; idempotent if already acknowledged; writes audit `notification_acknowledged`.
+  - `acknowledge(db: Session, current_user: CurrentUser, notification_id: int, now: datetime) -> Notification`: `NotFound` if it belongs to another practice; idempotent if already acknowledged; writes audit `notification_acknowledged`.
   - `NotificationOut(id, kind, request_id, request_status, created_at, acknowledged_at)`.
-  - Routes `GET /v1/provider/notifications?unacknowledged=true` and `POST /v1/provider/notifications/{id}/ack`.
+  - Routes `GET /v1/office/notifications?unacknowledged=true` and `POST /v1/office/notifications/{id}/ack`.
 - [ ] **Step 1: Write failing tests:**
   - `test_decision_notification_visible_to_submitting_practice`
   - `test_other_practice_cannot_see_or_ack_404`

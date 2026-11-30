@@ -14,13 +14,13 @@ from app.errors import Forbidden, Unauthenticated
 
 class Role(StrEnum):
     member = "member"
-    provider_office = "provider_office"
+    office = "office"
     reviewer = "reviewer"
     admin = "admin"
 
 
 @dataclass(frozen=True)
-class Principal:
+class CurrentUser:
     user_id: str
     role: Role
     member_id: str | None
@@ -28,7 +28,7 @@ class Principal:
     reviewer_id: str | None
 
 
-def get_principal(request: Request, db: Session = Depends(get_db)) -> Principal:
+def get_current_user(request: Request, db: Session = Depends(get_db)) -> CurrentUser:
     """Identify the caller from a bearer token. The DB is the source of truth for the role."""
     header = request.headers.get("Authorization", "")
     scheme, _, token = header.partition(" ")
@@ -49,13 +49,13 @@ def get_principal(request: Request, db: Session = Depends(get_db)) -> Principal:
         raise Unauthenticated("UNAUTHENTICATED", "Invalid or expired token")
 
     request.state.user_id = user.id  # picked up by the request log line
-    return Principal(user.id, Role(user.role), user.member_id, user.practice_id, user.reviewer_id)
+    return CurrentUser(user.id, Role(user.role), user.member_id, user.practice_id, user.reviewer_id)
 
 
-def require_role(*roles: Role) -> Callable[..., Principal]:
-    def dependency(principal: Principal = Depends(get_principal)) -> Principal:
-        if principal.role not in roles:
+def require_role(*roles: Role) -> Callable[..., CurrentUser]:
+    def dependency(current_user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+        if current_user.role not in roles:
             raise Forbidden("WRONG_ROLE", "This role cannot use this endpoint")
-        return principal
+        return current_user
 
     return dependency

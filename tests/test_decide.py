@@ -4,18 +4,18 @@ import pytest
 from sqlalchemy import select
 
 from app.api.schemas.reviewer import DecisionIn
-from app.auth import Principal, Role
+from app.auth import CurrentUser, Role
 from app.db.models import (
     AuditEvent,
-    AuthRequest,
     MemberPracticeLink,
     Notification,
+    PriorAuthRequest,
     RequestProcedure,
 )
 from app.domain import review
 from app.errors import Conflict, Forbidden
 
-SUBMIT = "/v1/provider/requests"
+SUBMIT = "/v1/office/requests"
 REQUESTS = "/v1/reviewer/requests"
 REASON = "NOT_MEDICALLY_NECESSARY"
 SUBMISSION = {
@@ -95,7 +95,7 @@ def test_mixed_partially_approved(as_user, seeded):
 def test_decision_records_decider_and_time(as_user, seeded, frozen_now):
     rid, p = claimed_request(as_user)
     decide(as_user, rid, [approve(p["97110"]), approve(p["97140"])])
-    row = seeded.get(AuthRequest, uuid.UUID(rid))
+    row = seeded.get(PriorAuthRequest, uuid.UUID(rid))
     seeded.refresh(row)
     assert row.decided_by_reviewer_id == "rev_nurse"
     assert row.decided_at == frozen_now.value
@@ -130,9 +130,9 @@ def test_all_errors_returned_at_once(as_user, seeded):
 
 
 # Over HTTP a reviewer only sees requests assigned to (or decided by) them, so another
-# reviewer gets 404 first. The domain is role-agnostic: an admin principal sees every
+# reviewer gets 404 first. The domain is role-agnostic: an admin current_user sees every
 # request, which lets us reach the state and assignee checks behind visibility.
-ADMIN = Principal("u_admin", Role.admin, None, None, None)
+ADMIN = CurrentUser("u_admin", Role.admin, None, None, None)
 
 
 def body(*decisions):
@@ -169,7 +169,7 @@ def test_conflict_after_claim_403(as_user, seeded):
     r = decide(as_user, rid, [approve(p["97110"])], "u_rev_smith")
     assert r.status_code == 403
     assert r.json()["type"] == "urn:priorauth:error:REVIEWER_CONFLICT"
-    assert seeded.get(AuthRequest, uuid.UUID(rid)).status == "in_review"
+    assert seeded.get(PriorAuthRequest, uuid.UUID(rid)).status == "in_review"
 
 
 def test_second_decision_409_and_single_decided_event(as_user, seeded):
@@ -179,7 +179,7 @@ def test_second_decision_409_and_single_decided_event(as_user, seeded):
     assert r.status_code == 409
     assert r.json()["type"] == "urn:priorauth:error:INVALID_STATE"
     assert len(decided_events(seeded, rid)) == 1
-    row = seeded.get(AuthRequest, uuid.UUID(rid))
+    row = seeded.get(PriorAuthRequest, uuid.UUID(rid))
     seeded.refresh(row)
     assert row.status == "approved"
 
@@ -209,18 +209,18 @@ def test_reassignment_between_load_and_lock_is_caught(as_user, seeded, frozen_no
     from sqlalchemy import update
 
     rid, p = claimed_request(as_user)
-    real_errors = review._decision_errors
+    real_errors = review.validate_decision
 
     def reassign_meanwhile(db, found, body):
         db.execute(
-            update(AuthRequest.__table__)
-            .where(AuthRequest.__table__.c.id == uuid.UUID(rid))
+            update(PriorAuthRequest.__table__)
+            .where(PriorAuthRequest.__table__.c.id == uuid.UUID(rid))
             .values(assigned_reviewer_id="rev_doc")
         )
         return real_errors(db, found, body)
 
-    monkeypatch.setattr(review, "_decision_errors", reassign_meanwhile)
-    nurse = Principal("u_rev_nurse", Role.reviewer, None, None, "rev_nurse")
+    monkeypatch.setattr(review, "validate_decision", reassign_meanwhile)
+    nurse = CurrentUser("u_rev_nurse", Role.reviewer, None, None, "rev_nurse")
     with pytest.raises(Forbidden) as exc:
         review.decide(
             seeded,

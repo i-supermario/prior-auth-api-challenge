@@ -63,7 +63,7 @@ no deployment is done.
 app/
   main.py              # app factory, router mounting, error handlers, request-id middleware
   config.py            # settings from env
-  auth.py              # JWT decode → Principal(user_id, role, member_id|practice_id|reviewer_id)
+  auth.py              # JWT decode → CurrentUser(user_id, role, member_id|practice_id|reviewer_id)
   errors.py            # problem+json error types
   db/models.py, db/session.py
   domain/              # business rules; no FastAPI imports
@@ -71,7 +71,7 @@ app/
     review.py          # queue, claim, decide, conflict check
     admin.py           # reassign, workload, support lookup
     audit.py           # record(event) — called inside every mutating transaction
-    visibility.py      # which requests a principal may see
+    visibility.py      # which requests a current_user may see
   api/                 # one module per audience; thin: auth dependency → domain → schema
     provider.py  reviewer.py  member.py  admin.py
     schemas/provider.py  reviewer.py  member.py  admin.py
@@ -89,7 +89,7 @@ parameters.
 ## 5. Identity
 
 - Tokens are HS256 JWTs with `sub` (user id), `role`
-  (`member|provider_office|reviewer|admin`), `exp`. Secret from env.
+  (`member|office|reviewer|admin`), `exp`. Secret from env.
 - `scripts/make_token.py <user_id>` prints a token for a seeded user; README lists
   ready-made ones.
 - The `users` table maps a user id to role and affiliation (member_id,
@@ -115,7 +115,7 @@ Seeded (no management endpoints):
   `EXPERIMENTAL`
 
 Transactional:
-- `auth_requests(id uuid, member_id, practice_id, submitted_by_user_id,
+- `prior_auth_requests(id uuid, member_id, practice_id, submitted_by_user_id,
   diagnosis_code, date_of_service, clinical_note nullable, status,
   assigned_reviewer_id nullable, assigned_at, submitted_at, decided_at,
   decided_by_reviewer_id, idempotency_key)` — UNIQUE (practice_id, idempotency_key)
@@ -126,7 +126,7 @@ Transactional:
   action, occurred_at default now(), details jsonb)`
 - `submission_attempts(id, http_request_id, practice_id, user_id, received_at,
   outcome ('accepted'|'rejected'), errors jsonb, payload jsonb,
-  auth_request_id nullable)`
+  prior_auth_request_id nullable)`
 - `notifications(id, practice_id, request_id, kind, created_at, delivered_at nullable)`
 
 ### Status machine
@@ -149,7 +149,7 @@ Transactional:
 
 ## 7. Submitting a request (provider office)
 
-`POST /v1/provider/requests` with optional `Idempotency-Key` header.
+`POST /v1/office/requests` with optional `Idempotency-Key` header.
 
 Body: `member_id`, `diagnosis_code`, `date_of_service`, `procedures[]`
 (`code`, `units`, `units_confirmed?`), `clinical_note?`.
@@ -243,7 +243,7 @@ Decisions:
 
 ## 11. Audit (compliance)
 
-- `domain/audit.record(...)` is called inside the same transaction as every state
+- `domain/audit.record_event(...)` is called inside the same transaction as every state
   change: `submitted`, `claimed`, `reassigned`, `decided` (with per-procedure
   outcomes in `details`).
 - **PHI access log (my call):** every GET that returns PHI (detail *and* list
@@ -277,8 +277,8 @@ Decisions:
 ## 14. Notifications (wishlist)
 
 - The decision transaction inserts a `notifications` row for the submitting practice.
-- `GET /v1/provider/notifications?unacknowledged=true` and
-  `POST /v1/provider/notifications/{id}/ack`.
+- `GET /v1/office/notifications?unacknowledged=true` and
+  `POST /v1/office/notifications/{id}/ack`.
 - Webhook push to partner systems is **out of scope**; the outbox table is what a
   future delivery worker would drain (noted in README).
 

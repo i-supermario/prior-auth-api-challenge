@@ -6,8 +6,8 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import Principal, Role
-from app.db.models import AuditEvent, AuthRequest, RequestProcedure
+from app.auth import CurrentUser, Role
+from app.db.models import AuditEvent, PriorAuthRequest, RequestProcedure
 from app.domain.review import claim
 from app.errors import Conflict
 from scripts.seed import seed
@@ -50,7 +50,7 @@ def test_claim_moves_to_in_review_and_audits(as_user, seeded, frozen_now):
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "in_review"
     assert r.json()["assigned_reviewer_id"] == "rev_nurse"
-    row = seeded.get(AuthRequest, uuid.UUID(rid))
+    row = seeded.get(PriorAuthRequest, uuid.UUID(rid))
     assert row.assigned_at == frozen_now.value
     event = seeded.scalars(select(AuditEvent).where(AuditEvent.action == "claimed")).one()
     assert str(event.request_id) == rid
@@ -63,7 +63,7 @@ def test_claim_conflicted_403(as_user, seeded):
     r = as_user("u_rev_smith").post(f"{REQUESTS}/{rid}/claim")
     assert r.status_code == 403
     assert r.json()["type"] == "urn:priorauth:error:REVIEWER_CONFLICT"
-    assert seeded.get(AuthRequest, uuid.UUID(rid)).status == "submitted"
+    assert seeded.get(PriorAuthRequest, uuid.UUID(rid)).status == "submitted"
 
 
 def test_second_claim_409_already_claimed(as_user, seeded):
@@ -72,7 +72,7 @@ def test_second_claim_409_already_claimed(as_user, seeded):
     r = as_user("u_rev_doc").post(f"{REQUESTS}/{rid}/claim")
     assert r.status_code == 409
     assert r.json()["type"] == "urn:priorauth:error:ALREADY_CLAIMED"
-    assert seeded.get(AuthRequest, uuid.UUID(rid)).assigned_reviewer_id == "rev_nurse"
+    assert seeded.get(PriorAuthRequest, uuid.UUID(rid)).assigned_reviewer_id == "rev_nurse"
 
 
 def test_reviewer_cannot_see_unassigned_request_detail_404(as_user, seeded):
@@ -89,7 +89,7 @@ def test_concurrent_claims_only_one_wins(committing_engine):
     with Session(committing_engine) as s:
         seed(s, date(2026, 11, 25))
         s.add(
-            AuthRequest(
+            PriorAuthRequest(
                 id=request_id,
                 member_id="mem_bob",
                 practice_id="prac_denver",
@@ -107,11 +107,11 @@ def test_concurrent_claims_only_one_wins(committing_engine):
     results = []
 
     def attempt(user_id, reviewer_id):
-        principal = Principal(user_id, Role.reviewer, None, None, reviewer_id)
+        current_user = CurrentUser(user_id, Role.reviewer, None, None, reviewer_id)
         with Session(committing_engine) as s:
             barrier.wait()
             try:
-                claim(s, principal, request_id, now)
+                claim(s, current_user, request_id, now)
                 s.commit()
                 results.append("won")
             except Conflict:

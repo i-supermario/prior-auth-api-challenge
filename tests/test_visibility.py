@@ -2,11 +2,11 @@ import uuid
 
 from sqlalchemy import select
 
-from app.auth import Principal, Role
-from app.db.models import AuthRequest, PhiAccessLog, Reviewer
-from app.domain.visibility import visible_requests
+from app.auth import CurrentUser, Role
+from app.db.models import PhiAccessLog, PriorAuthRequest, Reviewer
+from app.domain.visibility import visible_requests_query
 
-URL = "/v1/provider/requests"
+URL = "/v1/office/requests"
 
 
 def submit(as_user, user, member="mem_alice"):
@@ -49,7 +49,7 @@ def test_list_logs_one_phi_access_row_with_all_ids(as_user, seeded):
     rows = phi_rows(seeded)
     assert len(rows) == before + 1
     assert {str(i) for i in rows[-1].request_ids} == ids
-    assert rows[-1].route == "/v1/provider/requests" and rows[-1].actor_user_id == "u_maine_1"
+    assert rows[-1].route == "/v1/office/requests" and rows[-1].actor_user_id == "u_maine_1"
 
 
 def test_detail_logs_phi_access(as_user, seeded):
@@ -57,24 +57,24 @@ def test_detail_logs_phi_access(as_user, seeded):
     as_user("u_maine_2").get(f"{URL}/{rid}")
     row = phi_rows(seeded)[-1]
     assert [str(i) for i in row.request_ids] == [rid]
-    assert row.route == "/v1/provider/requests/{request_id}"
+    assert row.route == "/v1/office/requests/{request_id}"
 
 
 def test_visible_requests_by_role(as_user, seeded):
     submit(as_user, "u_maine_1")
 
     def count(p):
-        return len(seeded.scalars(visible_requests(p)).all())
+        return len(seeded.scalars(visible_requests_query(p)).all())
 
-    assert count(Principal("a", Role.admin, None, None, None)) == 1
-    assert count(Principal("m", Role.member, "mem_alice", None, None)) == 1
-    assert count(Principal("m", Role.member, "mem_dan", None, None)) == 0
-    assert count(Principal("r", Role.reviewer, None, None, "rev_x")) == 0
-    assert count(Principal("x", "weird", None, None, None)) == 0  # unknown role: nothing
+    assert count(CurrentUser("a", Role.admin, None, None, None)) == 1
+    assert count(CurrentUser("m", Role.member, "mem_alice", None, None)) == 1
+    assert count(CurrentUser("m", Role.member, "mem_dan", None, None)) == 0
+    assert count(CurrentUser("r", Role.reviewer, None, None, "rev_x")) == 0
+    assert count(CurrentUser("x", "weird", None, None, None)) == 0  # unknown role: nothing
 
 
 def count(db, p):
-    return len(db.scalars(visible_requests(p)).all())
+    return len(db.scalars(visible_requests_query(p)).all())
 
 
 def test_reviewer_sees_assigned_and_decided_only(as_user, seeded):
@@ -83,13 +83,13 @@ def test_reviewer_sees_assigned_and_decided_only(as_user, seeded):
     other = submit(as_user, "u_maine_1")
     reviewers = seeded.scalars(select(Reviewer.id).order_by(Reviewer.id)).all()
     rev_a, rev_b = reviewers[0], reviewers[1]
-    seeded.get(AuthRequest, uuid.UUID(assigned)).assigned_reviewer_id = rev_a
-    seeded.get(AuthRequest, uuid.UUID(decided)).decided_by_reviewer_id = rev_a
+    seeded.get(PriorAuthRequest, uuid.UUID(assigned)).assigned_reviewer_id = rev_a
+    seeded.get(PriorAuthRequest, uuid.UUID(decided)).decided_by_reviewer_id = rev_a
     seeded.flush()
 
     def ids(reviewer_id):
-        p = Principal("r", Role.reviewer, None, None, reviewer_id)
-        return {str(r.id) for r in seeded.scalars(visible_requests(p))}
+        p = CurrentUser("r", Role.reviewer, None, None, reviewer_id)
+        return {str(r.id) for r in seeded.scalars(visible_requests_query(p))}
 
     assert ids(rev_a) == {assigned, decided}
     assert other not in ids(rev_a)

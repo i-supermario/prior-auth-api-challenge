@@ -2,12 +2,12 @@ import uuid
 
 from sqlalchemy import select
 
-from app.api.schemas.provider import SubmissionIn
-from app.auth import Principal, Role
-from app.db.models import AuditEvent, AuthRequest, RequestProcedure, SubmissionAttempt
+from app.api.schemas.office import SubmissionIn
+from app.auth import CurrentUser, Role
+from app.db.models import AuditEvent, PriorAuthRequest, RequestProcedure, SubmissionAttempt
 from app.domain import submission
 
-URL = "/v1/provider/requests"
+URL = "/v1/office/requests"
 
 # Task 5 baseline: valid for prac_maine on 2026-11-25.
 VALID_ALICE = {
@@ -70,7 +70,7 @@ def test_rejection_is_problem_json_with_all_errors(as_user, seeded, frozen_now):
         "DATE_IN_PAST",
         "INVALID_UNITS",
     }
-    assert seeded.scalars(select(AuthRequest)).all() == []
+    assert seeded.scalars(select(PriorAuthRequest)).all() == []
     assert audit_events(seeded) == []
 
 
@@ -83,14 +83,14 @@ def test_rejected_attempt_is_recorded(as_user, seeded, frozen_now):
     assert attempt.http_request_id == r.headers["X-Request-ID"]
     assert attempt.payload == bad
     assert attempt.practice_id == "prac_maine" and attempt.user_id == "u_maine_1"
-    assert attempt.auth_request_id is None
+    assert attempt.prior_auth_request_id is None
 
 
 def test_accepted_attempt_links_request(as_user, seeded, frozen_now):
     r = as_user("u_maine_1").post(URL, json=VALID_ALICE)
     [attempt] = attempts(seeded)
     assert attempt.outcome == "accepted"
-    assert attempt.auth_request_id == uuid.UUID(r.json()["id"])
+    assert attempt.prior_auth_request_id == uuid.UUID(r.json()["id"])
     assert attempt.errors == []
     assert attempt.payload == VALID_ALICE
 
@@ -102,9 +102,9 @@ def test_idempotent_replay_returns_same_request(as_user, seeded, frozen_now):
     second = office.post(URL, json=VALID_ALICE, headers=headers)
     assert first.status_code == 201
     assert second.status_code == 200 and second.json()["id"] == first.json()["id"]
-    assert len(seeded.scalars(select(AuthRequest)).all()) == 1
+    assert len(seeded.scalars(select(PriorAuthRequest)).all()) == 1
     assert len(audit_events(seeded)) == 1
-    assert [(a.outcome, str(a.auth_request_id)) for a in attempts(seeded)] == [
+    assert [(a.outcome, str(a.prior_auth_request_id)) for a in attempts(seeded)] == [
         ("accepted", first.json()["id"]),
         ("accepted", first.json()["id"]),
     ]
@@ -118,7 +118,7 @@ def test_idempotency_key_reuse_with_different_body_409(as_user, seeded, frozen_n
     assert r.status_code == 409
     assert r.headers["content-type"].startswith("application/problem+json")
     assert r.json()["type"] == "urn:priorauth:error:IDEMPOTENCY_KEY_REUSED"
-    assert len(seeded.scalars(select(AuthRequest)).all()) == 1
+    assert len(seeded.scalars(select(PriorAuthRequest)).all()) == 1
     assert attempts(seeded)[-1].outcome == "rejected"
     assert attempts(seeded)[-1].errors[0]["code"] == "IDEMPOTENCY_KEY_REUSED"
 
@@ -131,10 +131,10 @@ def test_non_office_role_403(as_user, seeded, frozen_now):
 
 def test_concurrent_insert_with_same_key_replays(seeded, frozen_now, monkeypatch):
     """Simulates losing the race: our lookup saw no row, but another request inserted first."""
-    principal = Principal("u_maine_1", Role.provider_office, None, "prac_maine", None)
+    current_user = CurrentUser("u_maine_1", Role.office, None, "prac_maine", None)
     payload = SubmissionIn.model_validate(VALID_ALICE)
     winner, created = submission.submit(
-        seeded, principal, payload, "key-1", "http-1", frozen_now.value
+        seeded, current_user, payload, "key-1", "http-1", frozen_now.value
     )
     assert created
 
@@ -147,7 +147,7 @@ def test_concurrent_insert_with_same_key_replays(seeded, frozen_now, monkeypatch
 
     monkeypatch.setattr(submission, "find_by_idempotency_key", miss_first_time)
     loser, created = submission.submit(
-        seeded, principal, payload, "key-1", "http-2", frozen_now.value
+        seeded, current_user, payload, "key-1", "http-2", frozen_now.value
     )
     assert not created and loser.id == winner.id
     assert len(calls) == 2

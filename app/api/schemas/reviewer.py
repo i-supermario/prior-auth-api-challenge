@@ -2,15 +2,15 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from app.api.schemas.provider import ProcedureOut, RequestOut
+from app.api.schemas.office import OfficeProcedureOut, OfficeRequestOut
 
 
 # Reviewers also see who holds the request and the rationale behind each outcome.
-class ReviewerProcedureOut(ProcedureOut):
+class ReviewerProcedureOut(OfficeProcedureOut):
     rationale: str | None
 
 
-class ReviewerRequestOut(RequestOut):
+class ReviewerRequestOut(OfficeRequestOut):
     assigned_reviewer_id: str | None
     procedures: list[ReviewerProcedureOut]
 

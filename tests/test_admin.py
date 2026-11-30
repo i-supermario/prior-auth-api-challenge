@@ -108,7 +108,7 @@ def test_audit_trail_full_lifecycle_in_order(as_user, seeded):
 def test_support_finds_rejected_attempt_by_request_id(as_user, seeded):
     office = as_user("u_maine_1")
     bad = {"member_id": "mem_alice", "diagnosis_code": "J45.909", "procedures": []}
-    r = office.post("/v1/provider/requests", json=bad, headers={"X-Request-ID": "req-oops-1"})
+    r = office.post("/v1/office/requests", json=bad, headers={"X-Request-ID": "req-oops-1"})
     assert r.status_code == 422
     submit(as_user, "u_maine_1")  # noise: another attempt that must not match
 

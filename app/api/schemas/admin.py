@@ -14,7 +14,7 @@ class AdminRequestOut(ReviewerRequestOut):
     assigned_at: datetime | None
 
 
-class ReassignIn(BaseModel):
+class ReassignmentIn(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={
             "example": {"reviewer_id": "rev_doc", "reason": "Needs physician review."}
@@ -43,10 +43,10 @@ class SubmissionAttemptOut(BaseModel):
     outcome: str
     errors: list[Any]
     payload: dict[str, Any]
-    auth_request_id: uuid.UUID | None
+    prior_auth_request_id: uuid.UUID | None
 
 
-class WorkloadOut(BaseModel):
+class ReviewerWorkloadOut(BaseModel):
     reviewer_id: str
     name: str
     open_requests: int

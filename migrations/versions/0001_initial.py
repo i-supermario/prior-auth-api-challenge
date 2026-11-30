@@ -67,7 +67,7 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "(role = 'member' AND member_id IS NOT NULL"
             "   AND practice_id IS NULL AND reviewer_id IS NULL)"
-            " OR (role = 'provider_office' AND practice_id IS NOT NULL"
+            " OR (role = 'office' AND practice_id IS NOT NULL"
             "   AND member_id IS NULL AND reviewer_id IS NULL)"
             " OR (role = 'reviewer' AND reviewer_id IS NOT NULL"
             "   AND member_id IS NULL AND practice_id IS NULL)"
@@ -84,7 +84,7 @@ def upgrade() -> None:
     )
 
     op.create_table(
-        "auth_requests",
+        "prior_auth_requests",
         sa.Column("id", pg.UUID(as_uuid=True), primary_key=True),
         sa.Column("member_id", sa.Text, sa.ForeignKey("members.id"), nullable=False),
         sa.Column("practice_id", sa.Text, sa.ForeignKey("practices.id"), nullable=False),
@@ -116,7 +116,10 @@ def upgrade() -> None:
         "request_procedures",
         sa.Column("id", sa.BigInteger, primary_key=True, autoincrement=True),
         sa.Column(
-            "request_id", pg.UUID(as_uuid=True), sa.ForeignKey("auth_requests.id"), nullable=False
+            "request_id",
+            pg.UUID(as_uuid=True),
+            sa.ForeignKey("prior_auth_requests.id"),
+            nullable=False,
         ),
         sa.Column("code", sa.Text, nullable=False),
         sa.Column("code_system", sa.Text, nullable=False),
@@ -139,7 +142,7 @@ def upgrade() -> None:
     op.create_table(
         "audit_events",
         sa.Column("id", sa.BigInteger, primary_key=True, autoincrement=True),
-        sa.Column("request_id", pg.UUID(as_uuid=True), sa.ForeignKey("auth_requests.id")),
+        sa.Column("request_id", pg.UUID(as_uuid=True), sa.ForeignKey("prior_auth_requests.id")),
         sa.Column("actor_user_id", sa.Text, sa.ForeignKey("users.id"), nullable=False),
         sa.Column("actor_role", sa.Text, nullable=False),
         sa.Column("action", sa.Text, nullable=False),
@@ -174,7 +177,9 @@ def upgrade() -> None:
         sa.Column("outcome", sa.Text, nullable=False),
         sa.Column("errors", pg.JSONB, nullable=False, server_default=sa.text("'[]'::jsonb")),
         sa.Column("payload", pg.JSONB, nullable=False),
-        sa.Column("auth_request_id", pg.UUID(as_uuid=True), sa.ForeignKey("auth_requests.id")),
+        sa.Column(
+            "prior_auth_request_id", pg.UUID(as_uuid=True), sa.ForeignKey("prior_auth_requests.id")
+        ),
         sa.CheckConstraint("outcome IN ('accepted','rejected')", name="attempt_outcome_known"),
     )
     op.create_table(
@@ -182,7 +187,10 @@ def upgrade() -> None:
         sa.Column("id", sa.BigInteger, primary_key=True, autoincrement=True),
         sa.Column("practice_id", sa.Text, sa.ForeignKey("practices.id"), nullable=False),
         sa.Column(
-            "request_id", pg.UUID(as_uuid=True), sa.ForeignKey("auth_requests.id"), nullable=False
+            "request_id",
+            pg.UUID(as_uuid=True),
+            sa.ForeignKey("prior_auth_requests.id"),
+            nullable=False,
         ),
         sa.Column("kind", sa.Text, nullable=False),
         ts("created_at", nullable=False, server_default=sa.func.now()),
@@ -225,7 +233,7 @@ def upgrade() -> None:
     """)
     op.execute("""
         CREATE TRIGGER auth_requests_final
-        BEFORE UPDATE OR DELETE ON auth_requests
+        BEFORE UPDATE OR DELETE ON prior_auth_requests
         FOR EACH ROW EXECUTE FUNCTION forbid_change_of_decided_request()
     """)
     op.execute(f"""
@@ -237,9 +245,9 @@ def upgrade() -> None:
                 RAISE EXCEPTION 'procedure cannot move to another request';
             END IF;
             IF TG_OP = 'INSERT' THEN
-                SELECT status INTO parent_status FROM auth_requests WHERE id = NEW.request_id;
+                SELECT status INTO parent_status FROM prior_auth_requests WHERE id = NEW.request_id;
             ELSE
-                SELECT status INTO parent_status FROM auth_requests WHERE id = OLD.request_id;
+                SELECT status INTO parent_status FROM prior_auth_requests WHERE id = OLD.request_id;
             END IF;
             IF parent_status IN {TERMINAL} THEN
                 RAISE EXCEPTION 'decided request is final';
@@ -263,7 +271,7 @@ def downgrade() -> None:
         "phi_access_log",
         "audit_events",
         "request_procedures",
-        "auth_requests",
+        "prior_auth_requests",
         "denial_reasons",
         "users",
         "reviewers",

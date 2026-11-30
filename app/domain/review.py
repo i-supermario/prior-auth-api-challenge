@@ -5,25 +5,25 @@ from sqlalchemy import Exists, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.schemas.reviewer import DecisionIn
-from app.auth import Principal
+from app.auth import CurrentUser
 from app.db.models import (
-    AuthRequest,
     DenialReason,
     MemberPracticeLink,
     Notification,
+    PriorAuthRequest,
     Reviewer,
 )
 from app.domain import audit
-from app.domain.visibility import get_visible
+from app.domain.visibility import get_visible_request
 from app.errors import Conflict, FieldError, Forbidden, NotFound, ValidationFailed
 
 RATIONALE_MAX = 10_000
 
 
-def _conflict_exists(reviewer_id: str, member_id) -> Exists:
+def _conflict_of_interest_clause(reviewer_id: str, member_id) -> Exists:
     """Reviewer's own practice is linked to the member.
 
-    `member_id` is a value (is_conflicted) or a column (list_queue). Both use this one
+    `member_id` is a value (has_conflict_of_interest) or a column (list_queue). Both use this one
     expression, so they must agree. A reviewer with no practice_id never matches (NULL = x).
     """
     return (
@@ -34,54 +34,56 @@ def _conflict_exists(reviewer_id: str, member_id) -> Exists:
     )
 
 
-def is_conflicted(db: Session, reviewer_id: str, member_id: str) -> bool:
-    return db.scalar(select(_conflict_exists(reviewer_id, member_id)))
+def has_conflict_of_interest(db: Session, reviewer_id: str, member_id: str) -> bool:
+    return db.scalar(select(_conflict_of_interest_clause(reviewer_id, member_id)))
 
 
-def list_queue(db: Session, reviewer_id: str, limit: int, offset: int) -> list[AuthRequest]:
+def list_queue(db: Session, reviewer_id: str, limit: int, offset: int) -> list[PriorAuthRequest]:
     """Unclaimed requests, oldest first, without the ones this reviewer is conflicted on."""
     query = (
-        select(AuthRequest)
-        .options(selectinload(AuthRequest.procedures))
+        select(PriorAuthRequest)
+        .options(selectinload(PriorAuthRequest.procedures))
         .where(
-            AuthRequest.status == "submitted",
-            ~_conflict_exists(reviewer_id, AuthRequest.member_id),
+            PriorAuthRequest.status == "submitted",
+            ~_conflict_of_interest_clause(reviewer_id, PriorAuthRequest.member_id),
         )
-        .order_by(AuthRequest.submitted_at, AuthRequest.id)
+        .order_by(PriorAuthRequest.submitted_at, PriorAuthRequest.id)
         .limit(limit)
         .offset(offset)
     )
     return list(db.scalars(query))
 
 
-def claim(db: Session, principal: Principal, request_id: uuid.UUID, now: datetime) -> AuthRequest:
+def claim(
+    db: Session, current_user: CurrentUser, request_id: uuid.UUID, now: datetime
+) -> PriorAuthRequest:
     # Any existing submitted request is claimable, not only visible ones: the queue is how
     # reviewers find them.
-    found = db.get(AuthRequest, request_id)
+    found = db.get(PriorAuthRequest, request_id)
     if found is None:
         raise NotFound("NOT_FOUND", "Request not found.")
-    if is_conflicted(db, principal.reviewer_id, found.member_id):
+    if has_conflict_of_interest(db, current_user.reviewer_id, found.member_id):
         raise Forbidden("REVIEWER_CONFLICT", "You treat this patient and cannot review it.")
 
     # The WHERE on status makes the claim atomic: of two concurrent claims, the second
     # waits on the row lock, then matches zero rows.
     claimed = db.scalar(
-        update(AuthRequest)
-        .where(AuthRequest.id == request_id, AuthRequest.status == "submitted")
-        .values(status="in_review", assigned_reviewer_id=principal.reviewer_id, assigned_at=now)
-        .returning(AuthRequest.id)
+        update(PriorAuthRequest)
+        .where(PriorAuthRequest.id == request_id, PriorAuthRequest.status == "submitted")
+        .values(status="in_review", assigned_reviewer_id=current_user.reviewer_id, assigned_at=now)
+        .returning(PriorAuthRequest.id)
     )
     if claimed is None:
         raise Conflict("ALREADY_CLAIMED", "This request has already been claimed.")
 
-    audit.record(
-        db, principal, "claimed", request_id, {"assigned_reviewer_id": principal.reviewer_id}
+    audit.record_event(
+        db, current_user, "claimed", request_id, {"assigned_reviewer_id": current_user.reviewer_id}
     )
     db.refresh(found)
     return found
 
 
-def _decision_errors(db: Session, found: AuthRequest, body: DecisionIn) -> list[FieldError]:
+def validate_decision(db: Session, found: PriorAuthRequest, body: DecisionIn) -> list[FieldError]:
     """Every problem with the decision body, in line order, then the missing procedures."""
     by_id = {p.id: p for p in found.procedures}
     known_reasons = set(db.scalars(select(DenialReason.code)))
@@ -124,7 +126,7 @@ def _decision_errors(db: Session, found: AuthRequest, body: DecisionIn) -> list[
     return errors
 
 
-def _final_status(outcomes: set[str]) -> str:
+def status_from_outcomes(outcomes: set[str]) -> str:
     if outcomes == {"approved"}:
         return "approved"
     if outcomes == {"denied"}:
@@ -133,30 +135,30 @@ def _final_status(outcomes: set[str]) -> str:
 
 
 def decide(
-    db: Session, principal: Principal, request_id: uuid.UUID, body: DecisionIn, now: datetime
-) -> AuthRequest:
-    found = get_visible(db, principal, request_id)
+    db: Session, current_user: CurrentUser, request_id: uuid.UUID, body: DecisionIn, now: datetime
+) -> PriorAuthRequest:
+    found = get_visible_request(db, current_user, request_id)
     if found.status != "in_review":
         raise Conflict("INVALID_STATE", "Only a request in review can be decided.")
-    if found.assigned_reviewer_id != principal.reviewer_id:
+    if found.assigned_reviewer_id != current_user.reviewer_id:
         raise Forbidden("NOT_ASSIGNEE", "Only the assigned reviewer can decide this request.")
     # Re-checked here, not only at claim: practice links can change after the claim.
-    if is_conflicted(db, principal.reviewer_id, found.member_id):
+    if has_conflict_of_interest(db, current_user.reviewer_id, found.member_id):
         raise Forbidden("REVIEWER_CONFLICT", "You treat this patient and cannot review it.")
-    errors = _decision_errors(db, found, body)
+    errors = validate_decision(db, found, body)
     if errors:
         raise ValidationFailed("VALIDATION_FAILED", "The decision has errors", errors)
 
     # Lock the row and re-read what was checked above: a concurrent decision or reassignment
     # waits here, then is seen. `found` may be stale, so the checks use the locked values.
     locked_status, locked_reviewer_id = db.execute(
-        select(AuthRequest.status, AuthRequest.assigned_reviewer_id)
-        .where(AuthRequest.id == request_id)
+        select(PriorAuthRequest.status, PriorAuthRequest.assigned_reviewer_id)
+        .where(PriorAuthRequest.id == request_id)
         .with_for_update()
     ).one()
     if locked_status != "in_review":
         raise Conflict("INVALID_STATE", "Only a request in review can be decided.")
-    if locked_reviewer_id != principal.reviewer_id:
+    if locked_reviewer_id != current_user.reviewer_id:
         raise Forbidden("NOT_ASSIGNEE", "Only the assigned reviewer can decide this request.")
 
     by_id = {p.id: p for p in found.procedures}
@@ -169,9 +171,9 @@ def decide(
     # changes once the request is decided, and the ORM would otherwise update the parent first.
     db.flush()
 
-    found.status = _final_status({line.outcome for line in body.decisions})
+    found.status = status_from_outcomes({line.outcome for line in body.decisions})
     found.decided_at = now
-    found.decided_by_reviewer_id = principal.reviewer_id
+    found.decided_by_reviewer_id = current_user.reviewer_id
     db.flush()
 
     outcomes = [
@@ -183,7 +185,7 @@ def decide(
         }
         for p in found.procedures
     ]
-    audit.record(db, principal, "decided", request_id, {"outcomes": outcomes})
+    audit.record_event(db, current_user, "decided", request_id, {"outcomes": outcomes})
     db.add(Notification(practice_id=found.practice_id, request_id=request_id, kind="decision"))
     db.flush()
     return found

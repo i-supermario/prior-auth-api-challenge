@@ -7,9 +7,9 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.db.models import (
     AuditEvent,
-    AuthRequest,
     Member,
     Practice,
+    PriorAuthRequest,
     Provider,
     RequestProcedure,
     Reviewer,
@@ -32,9 +32,9 @@ def request_row(db):
         ]
     )
     db.flush()
-    db.add(User(id="usr_office", role="provider_office", practice_id="prac_t"))
+    db.add(User(id="usr_office", role="office", practice_id="prac_t"))
     db.flush()
-    row = AuthRequest(
+    row = PriorAuthRequest(
         id=uuid.uuid4(),
         member_id="mem_t",
         practice_id="prac_t",
@@ -75,7 +75,7 @@ def test_audit_events_are_append_only(db, request_row):
     event = AuditEvent(
         request_id=request_row.id,
         actor_user_id="usr_office",
-        actor_role="provider_office",
+        actor_role="office",
         action="submitted",
         details={},
     )
@@ -91,7 +91,7 @@ def test_audit_events_cannot_be_deleted(db, request_row):
         AuditEvent(
             request_id=request_row.id,
             actor_user_id="usr_office",
-            actor_role="provider_office",
+            actor_role="office",
             action="submitted",
             details={},
         )

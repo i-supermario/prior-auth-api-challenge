@@ -2,7 +2,7 @@ from sqlalchemy import func, select
 
 from app.db.models import PhiAccessLog
 
-SUBMIT = "/v1/provider/requests"
+SUBMIT = "/v1/office/requests"
 REVIEW = "/v1/reviewer/requests"
 MEMBER = "/v1/member/requests"
 NOTE = "SYNTHETIC-NOTE-XYZ"

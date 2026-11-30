@@ -1,10 +1,11 @@
 from datetime import UTC, date, datetime, timedelta
 
-from app.api.schemas.provider import ProcedureIn, SubmissionIn
+from app.api.schemas.office import ProcedureIn, SubmissionIn
 from app.db.models import Practice
 from app.domain.submission import (
     add_one_year,
     local_today,
+    normalize_submission,
     validate_submission,
 )
 
@@ -22,7 +23,7 @@ def payload(**overrides) -> SubmissionIn:
 
 
 def run(db, p: SubmissionIn, practice_id: str = "prac_maine"):
-    return validate_submission(db, db.get(Practice, practice_id), p, TODAY)
+    return validate_submission(db, db.get(Practice, practice_id), normalize_submission(p), TODAY)
 
 
 def codes_of(errors) -> list[str]:

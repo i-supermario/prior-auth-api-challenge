@@ -7,18 +7,18 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.schemas.provider import ProcedureIn, SubmissionIn
-from app.auth import Principal
+from app.api.schemas.office import ProcedureIn, SubmissionIn
+from app.auth import CurrentUser
 from app.db.models import (
-    AuthRequest,
     Coverage,
     MemberPracticeLink,
     Practice,
+    PriorAuthRequest,
     RequestProcedure,
     SubmissionAttempt,
 )
 from app.domain import audit
-from app.domain.codes import classify_procedure_code, is_valid_icd10, normalize_code
+from app.domain.medical_codes import classify_procedure_code, is_valid_icd10, normalize_code
 from app.errors import Conflict, FieldError, ValidationFailed
 
 MAX_NOTE_CHARS = 10_000
@@ -57,8 +57,7 @@ def normalize_submission(payload: SubmissionIn) -> SubmissionIn:
 def validate_submission(
     db: Session, practice: Practice, payload: SubmissionIn, today: date
 ) -> list[FieldError]:
-    """Returns every problem found, never just the first."""
-    payload = normalize_submission(payload)
+    """Returns every problem found, never just the first. Expects a normalized payload."""
     errors: list[FieldError] = []
     errors += _check_member_and_coverage(db, practice, payload)
     errors += _check_date(practice, payload.date_of_service, today)
@@ -95,7 +94,7 @@ def _check_member_and_coverage(
     if not coverages:
         hint = "No coverage on file."
     else:
-        nearest = min(coverages, key=lambda c: _days_outside(c, dos))
+        nearest = min(coverages, key=lambda c: days_outside_coverage(c, dos))
         if nearest.start_date > dos:
             hint = f"Coverage starts {nearest.start_date}."
         else:
@@ -105,7 +104,7 @@ def _check_member_and_coverage(
     ]
 
 
-def _days_outside(coverage: Coverage, dos: date) -> int:
+def days_outside_coverage(coverage: Coverage, dos: date) -> int:
     """How far dos is from the coverage window (only called when dos is outside it)."""
     if coverage.start_date > dos:
         return (coverage.start_date - dos).days
@@ -232,12 +231,12 @@ def _check_note(note: str | None) -> list[FieldError]:
 
 def submit(
     db: Session,
-    principal: Principal,
+    current_user: CurrentUser,
     payload: SubmissionIn,
     idempotency_key: str | None,
     http_request_id: str,
     now: datetime,
-) -> tuple[AuthRequest, bool]:
+) -> tuple[PriorAuthRequest, bool]:
     """Create a request, or return the earlier one for a replayed idempotency key.
 
     Returns (request, created). Adds and flushes; the caller commits.
@@ -248,20 +247,20 @@ def submit(
     # Checked before validation: a replay must succeed even if the rules would now fail
     # (e.g. the date of service has since passed).
     if idempotency_key is not None:
-        existing = find_by_idempotency_key(db, principal.practice_id, idempotency_key)
+        existing = find_by_idempotency_key(db, current_user.practice_id, idempotency_key)
         if existing is not None:
-            return _replay(existing, body_hash), False
+            return replay_or_reject(existing, body_hash), False
 
-    practice = db.get(Practice, principal.practice_id)
+    practice = db.get(Practice, current_user.practice_id)
     errors = validate_submission(db, practice, payload, local_today(practice.timezone, now))
     if errors:
         raise ValidationFailed("VALIDATION_FAILED", "The submission has errors", errors)
 
-    auth_request = AuthRequest(
+    prior_auth_request = PriorAuthRequest(
         id=uuid.uuid4(),
         member_id=payload.member_id,
         practice_id=practice.id,
-        submitted_by_user_id=principal.user_id,
+        submitted_by_user_id=current_user.user_id,
         diagnosis_code=payload.diagnosis_code,
         date_of_service=payload.date_of_service,
         clinical_note=payload.clinical_note,
@@ -283,19 +282,19 @@ def submit(
         # Savepoint: if another request with the same key committed between our lookup and
         # this insert, undo only the insert and replay the winner.
         with db.begin_nested():
-            db.add(auth_request)
+            db.add(prior_auth_request)
             db.flush()
     except IntegrityError as exc:
-        if _violated_constraint(exc) != "uq_practice_idempotency_key":
+        if constraint_name(exc) != "uq_practice_idempotency_key":
             raise
-        existing = find_by_idempotency_key(db, principal.practice_id, idempotency_key)
-        return _replay(existing, body_hash), False
+        existing = find_by_idempotency_key(db, current_user.practice_id, idempotency_key)
+        return replay_or_reject(existing, body_hash), False
 
-    audit.record(
+    audit.record_event(
         db,
-        principal,
+        current_user,
         "submitted",
-        auth_request.id,
+        prior_auth_request.id,
         {
             # Codes and units only: the clinical note stays out of the audit trail.
             "procedures": [{"code": p.code, "units": p.units} for p in payload.procedures],
@@ -304,18 +303,18 @@ def submit(
             "http_request_id": http_request_id,
         },
     )
-    return auth_request, True
+    return prior_auth_request, True
 
 
-def find_by_idempotency_key(db: Session, practice_id: str, key: str) -> AuthRequest | None:
+def find_by_idempotency_key(db: Session, practice_id: str, key: str) -> PriorAuthRequest | None:
     return db.scalar(
-        select(AuthRequest).where(
-            AuthRequest.practice_id == practice_id, AuthRequest.idempotency_key == key
+        select(PriorAuthRequest).where(
+            PriorAuthRequest.practice_id == practice_id, PriorAuthRequest.idempotency_key == key
         )
     )
 
 
-def _replay(existing: AuthRequest, body_hash: str) -> AuthRequest:
+def replay_or_reject(existing: PriorAuthRequest, body_hash: str) -> PriorAuthRequest:
     if existing.idempotency_body_hash != body_hash:
         raise Conflict(
             "IDEMPOTENCY_KEY_REUSED",
@@ -334,61 +333,31 @@ def _replay(existing: AuthRequest, body_hash: str) -> AuthRequest:
     return existing
 
 
-def _violated_constraint(exc: IntegrityError) -> str | None:
+def constraint_name(exc: IntegrityError) -> str | None:
     diag = getattr(exc.orig, "diag", None)
     return getattr(diag, "constraint_name", None)
 
 
 def record_attempt(
     db: Session,
-    principal: Principal,
+    current_user: CurrentUser,
     http_request_id: str,
     payload: dict,
     errors: list[FieldError],
     now: datetime,
-    auth_request_id: uuid.UUID | None = None,
+    prior_auth_request_id: uuid.UUID | None = None,
 ) -> SubmissionAttempt:
     """Add a submission_attempts row. Accepted iff it is linked to a request. Never commits."""
     attempt = SubmissionAttempt(
         http_request_id=http_request_id,
-        practice_id=principal.practice_id,
-        user_id=principal.user_id,
+        practice_id=current_user.practice_id,
+        user_id=current_user.user_id,
         received_at=now,
-        outcome="accepted" if auth_request_id is not None else "rejected",
-        errors=strip_nul([e.model_dump() for e in errors]),
-        payload=strip_nul(payload),
-        auth_request_id=auth_request_id,
+        outcome="accepted" if prior_auth_request_id is not None else "rejected",
+        errors=[e.model_dump() for e in errors],
+        payload=payload,
+        prior_auth_request_id=prior_auth_request_id,
     )
     db.add(attempt)
     db.flush()
     return attempt
-
-
-# Postgres text and jsonb cannot hold the NUL character, so it is rejected on input and
-# removed from what we store about a rejected attempt.
-def nul_errors(value, field: str = "") -> list[FieldError]:
-    """An INVALID_FIELD error for every string (key or value) containing NUL, anywhere in the body."""
-    if isinstance(value, str):
-        if "\x00" not in value:
-            return []
-        message = "Must not contain the NUL character."
-        return [FieldError(field=field, code="INVALID_FIELD", message=message)]
-    if isinstance(value, list):
-        return [e for i, item in enumerate(value) for e in nul_errors(item, f"{field}[{i}]")]
-    if isinstance(value, dict):
-        errors = []
-        for key, item in value.items():
-            path = f"{field}.{key}" if field else key
-            errors += nul_errors(key, path) + nul_errors(item, path)
-        return errors
-    return []
-
-
-def strip_nul(value):
-    if isinstance(value, str):
-        return value.replace("\x00", "")
-    if isinstance(value, list):
-        return [strip_nul(item) for item in value]
-    if isinstance(value, dict):
-        return {strip_nul(key): strip_nul(item) for key, item in value.items()}
-    return value

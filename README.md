@@ -18,12 +18,12 @@ Get a token for any seeded user, then call the API with it:
 
 ```bash
 TOKEN=$(docker compose exec -T api python -m scripts.make_token u_maine_1)
-curl localhost:8000/v1/provider/requests -H "Authorization: Bearer $TOKEN"
+curl localhost:8000/v1/office/requests -H "Authorization: Bearer $TOKEN"
 ```
 
 | Role | Users |
 |---|---|
-| provider_office | `u_maine_1`, `u_maine_2`, `u_denver_1`, `u_hawaii_1` |
+| office | `u_maine_1`, `u_maine_2`, `u_denver_1`, `u_hawaii_1` |
 | reviewer | `u_rev_nurse`, `u_rev_doc`, `u_rev_smith` (conflicted on Maine patients) |
 | member | `u_alice`, `u_bob`, `u_carol`, `u_dan`, `u_eve`, `u_frank` |
 | admin | `u_admin` |
@@ -60,8 +60,8 @@ More: [curl walkthrough](docs/walkthrough.md) · [architecture, limitations, AWS
 18. **An unknown member** gets the same error as a member at another practice.
 19. **A denial needs a reason code** from a fixed list; rationale is optional and internal.
 20. **Identity** is a stand-in JWT (`sub`, `role`, `exp`); the database is the source of truth for role.
-21. **A provider is an office or hospital; a practice is a doctor's practice.** A provider has many practices; each practice belongs to exactly one provider. Office users (role `provider_office`) belong to a practice. A reviewer who also sees patients is linked to their practice, which drives the conflict check.
-22. **One role per user.** A person who is both a doctor and a reviewer has two accounts. Roles are checked in one place (`require_role`), so moving to multiple roles or permissions later changes `get_principal`, not the endpoints.
+21. **A provider is an office or hospital; a practice is a doctor's practice.** A provider has many practices; each practice belongs to exactly one provider. Office users (role `office`) belong to a practice. A reviewer who also sees patients is linked to their practice, which drives the conflict check.
+22. **One role per user.** A person who is both a doctor and a reviewer has two accounts. Roles are checked in one place (`require_role`), so moving to multiple roles or permissions later changes `get_current_user`, not the endpoints.
 
 ## How I used AI
 

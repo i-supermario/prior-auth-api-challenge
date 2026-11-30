@@ -4,7 +4,7 @@ from sqlalchemy import select
 
 from app.db.models import AuditEvent, PhiAccessLog
 
-BASE = "/v1/provider/notifications"
+BASE = "/v1/office/notifications"
 SUBMISSION = {
     "member_id": "mem_alice",
     "diagnosis_code": "J45.909",
@@ -15,7 +15,7 @@ SUBMISSION = {
 
 def decided_request(as_user, member="mem_alice"):
     """Submit as u_maine_1, claim and approve as u_rev_nurse; returns the request id."""
-    r = as_user("u_maine_1").post("/v1/provider/requests", json=SUBMISSION | {"member_id": member})
+    r = as_user("u_maine_1").post("/v1/office/requests", json=SUBMISSION | {"member_id": member})
     assert r.status_code == 201, r.text
     rid = r.json()["id"]
     reviewer = as_user("u_rev_nurse")

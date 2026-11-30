@@ -61,7 +61,6 @@ class Reviewer(Base):
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     name: Mapped[str] = mapped_column(Text)
     credential: Mapped[str] = mapped_column(Text)
-    # Set when the reviewer also sees patients; drives the conflict-of-interest check.
     practice_id: Mapped[str | None] = mapped_column(ForeignKey("practices.id"))
 
 
@@ -81,8 +80,8 @@ class DenialReason(Base):
     description: Mapped[str] = mapped_column(Text)
 
 
-class AuthRequest(Base):
-    __tablename__ = "auth_requests"
+class PriorAuthRequest(Base):
+    __tablename__ = "prior_auth_requests"
     id: Mapped[uuid.UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
     member_id: Mapped[str] = mapped_column(ForeignKey("members.id"))
     practice_id: Mapped[str] = mapped_column(ForeignKey("practices.id"))
@@ -107,7 +106,7 @@ class AuthRequest(Base):
 class RequestProcedure(Base):
     __tablename__ = "request_procedures"
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    request_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("auth_requests.id"))
+    request_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("prior_auth_requests.id"))
     code: Mapped[str] = mapped_column(Text)
     code_system: Mapped[str] = mapped_column(Text)
     units: Mapped[int]
@@ -116,13 +115,13 @@ class RequestProcedure(Base):
     denial_reason_code: Mapped[str | None] = mapped_column(ForeignKey("denial_reasons.code"))
     rationale: Mapped[str | None] = mapped_column(Text)
 
-    request: Mapped[AuthRequest] = relationship(back_populates="procedures")
+    request: Mapped[PriorAuthRequest] = relationship(back_populates="procedures")
 
 
 class AuditEvent(Base):
     __tablename__ = "audit_events"
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    request_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("auth_requests.id"))
+    request_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("prior_auth_requests.id"))
     actor_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
     actor_role: Mapped[str] = mapped_column(Text)
     action: Mapped[str] = mapped_column(Text)
@@ -154,14 +153,16 @@ class SubmissionAttempt(Base):
     outcome: Mapped[str] = mapped_column(Text)
     errors: Mapped[list[Any]] = mapped_column(JSONB, default=list)
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
-    auth_request_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("auth_requests.id"))
+    prior_auth_request_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("prior_auth_requests.id")
+    )
 
 
 class Notification(Base):
     __tablename__ = "notifications"
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     practice_id: Mapped[str] = mapped_column(ForeignKey("practices.id"))
-    request_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("auth_requests.id"))
+    request_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("prior_auth_requests.id"))
     kind: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     acknowledged_at: Mapped[datetime | None]

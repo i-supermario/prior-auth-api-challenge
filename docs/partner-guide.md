@@ -7,7 +7,7 @@ at `/openapi.json`). Data in every example is synthetic.
 
 - Base path: `/v1`. Health check: `GET /v1/health` (no token).
 - Format: JSON in, JSON out, UTF-8. Timestamps are ISO 8601 UTC. Ids of requests are UUIDs.
-- Your integration uses the **provider office** role (`/v1/provider/...`).
+- Your integration uses the **provider office** role (`/v1/office/...`).
 
 ## Contents
 
@@ -30,7 +30,7 @@ at `/openapi.json`). Data in every example is synthetic.
 | Production base URL | `<PRODUCTION_BASE_URL>` (provided during onboarding) |
 | Support | `<SUPPORT_CONTACT>` (provided during onboarding) |
 
-- **Credentials:** one `provider_office` user per practice. A group with several practices gets one user per practice; each user sees only its own practice's requests.
+- **Credentials:** one `office` user per practice. A group with several practices gets one user per practice; each user sees only its own practice's requests.
 - **Tokens:** bearer JWTs (HS256, claims `sub`, `role`, `exp`) issued to you by the UM identity service during onboarding. Ask support for a new one before the old one expires.
 - **Local development only:** `python -m scripts.make_token <user_id>` mints a token against a locally seeded database. It does not work against sandbox or production.
 - **Contacting support:** send the `X-Request-ID` of the call, the time (with time zone), and your practice id. See section 9.
@@ -44,20 +44,20 @@ Tokens are HS256-signed JWTs with three claims (issued as described in Getting a
 | Claim | Meaning |
 |---|---|
 | `sub` | Your user id (for example `u_maine_1`) |
-| `role` | `provider_office` for partner integrations (others: `member`, `reviewer`, `admin`) |
+| `role` | `office` for partner integrations (others: `member`, `reviewer`, `admin`) |
 | `exp` | Expiry, Unix seconds. Request a new token before it passes. |
 
 Rules:
 
 - The token must be valid, unexpired, and its `role` must match the role we hold for `sub`. Otherwise: `401 UNAUTHENTICATED`.
-- A valid token for another role calling a provider endpoint: `403 WRONG_ROLE`.
+- A valid token for another role calling an office endpoint: `403 WRONG_ROLE`.
 - Your user belongs to one practice. You only ever see that practice's requests. A request you cannot see answers `404 NOT_FOUND`, the same as one that does not exist.
 
 Local development: with the database seeded, `python -m scripts.make_token u_maine_1` prints a token for the seeded Maine Family Clinic office user (`--hours N` sets the lifetime, default 24).
 
 ```bash
 export TOKEN=$(python -m scripts.make_token u_maine_1)
-curl -H "Authorization: Bearer $TOKEN" http://localhost:8000/v1/provider/requests
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8000/v1/office/requests
 ```
 
 ## 2. Request lifecycle
@@ -81,7 +81,7 @@ Decisions are made per procedure line. A decided request never changes again.
 
 ## 3. Submitting a request
 
-`POST /v1/provider/requests`, success is `201` with the created request.
+`POST /v1/office/requests`, success is `201` with the created request.
 
 | Field | Type | Rules |
 |---|---|---|
@@ -130,7 +130,7 @@ Phase 2 example is the rejection shown below.
 Example request:
 
 ```http
-POST /v1/provider/requests HTTP/1.1
+POST /v1/office/requests HTTP/1.1
 Authorization: Bearer <token>
 Content-Type: application/json
 Idempotency-Key: 5d0c1f3e-8a47-4b8e-9a52-0c7d2b61e4a9
@@ -201,7 +201,7 @@ Branch on `errors[].code` and `errors[].field`, not on `message`; messages are f
 
 ## 4. Idempotency and retries
 
-Network failures leave you not knowing whether a submission arrived. Send an `Idempotency-Key` header on **every** `POST /v1/provider/requests` so a retry can never create a second request. Use a fresh UUID per logical submission and reuse it only to retry that same submission.
+Network failures leave you not knowing whether a submission arrived. Send an `Idempotency-Key` header on **every** `POST /v1/office/requests` so a retry can never create a second request. Use a fresh UUID per logical submission and reuse it only to retry that same submission.
 
 | You send | You get |
 |---|---|
@@ -282,8 +282,8 @@ Field-level codes arrive inside `errors[]` of a `422 VALIDATION_FAILED` response
 
 | Call | Returns |
 |---|---|
-| `GET /v1/provider/requests/{id}` | One request. `404 NOT_FOUND` if it is not your practice's. |
-| `GET /v1/provider/requests` | Your practice's requests, newest first. Query: `status` (`submitted`, `in_review`, `approved`, `denied`, `partially_approved`), `limit` (1 to 100, default 50), `offset` (default 0). |
+| `GET /v1/office/requests/{id}` | One request. `404 NOT_FOUND` if it is not your practice's. |
+| `GET /v1/office/requests` | Your practice's requests, newest first. Query: `status` (`submitted`, `in_review`, `approved`, `denied`, `partially_approved`), `limit` (1 to 100, default 50), `offset` (default 0). |
 
 Read the outcome from `status` and from each line in `procedures[]`:
 
@@ -311,8 +311,8 @@ When a request is decided we create one notification for your practice. There is
 
 | Call | Behavior |
 |---|---|
-| `GET /v1/provider/notifications?unacknowledged=true` | Oldest first. `limit` 1 to 100, default 50. Without `unacknowledged=true`, acknowledged ones are included too. |
-| `POST /v1/provider/notifications/{id}/ack` | Marks it handled. Idempotent: repeating it is safe and keeps the first `acknowledged_at`. `404 NOT_FOUND` for an id that is not your practice's. |
+| `GET /v1/office/notifications?unacknowledged=true` | Oldest first. `limit` 1 to 100, default 50. Without `unacknowledged=true`, acknowledged ones are included too. |
+| `POST /v1/office/notifications/{id}/ack` | Marks it handled. Idempotent: repeating it is safe and keeps the first `acknowledged_at`. `404 NOT_FOUND` for an id that is not your practice's. |
 
 Notification:
 
@@ -329,8 +329,8 @@ Notification:
 
 Loop:
 
-1. `GET /v1/provider/notifications?unacknowledged=true`.
-2. For each, fetch `GET /v1/provider/requests/{request_id}` and store the result.
+1. `GET /v1/office/notifications?unacknowledged=true`.
+2. For each, fetch `GET /v1/office/requests/{request_id}` and store the result.
 3. `POST .../ack` for each one you stored.
 4. Sleep, repeat. If a poll returns a full page (`limit` items), poll again immediately.
 

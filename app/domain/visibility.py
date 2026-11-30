@@ -3,25 +3,25 @@ import uuid
 from sqlalchemy import Select, false, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.auth import Principal, Role
-from app.db.models import AuthRequest
+from app.auth import CurrentUser, Role
+from app.db.models import PriorAuthRequest
 from app.errors import NotFound
 
 
-def visible_requests(principal: Principal) -> Select[tuple[AuthRequest]]:
-    """Every read of auth_requests goes through this, so one place decides who sees what."""
-    query = select(AuthRequest).options(selectinload(AuthRequest.procedures))
+def visible_requests_query(current_user: CurrentUser) -> Select[tuple[PriorAuthRequest]]:
+    """Every read of prior_auth_requests goes through this, so one place decides who sees what."""
+    query = select(PriorAuthRequest).options(selectinload(PriorAuthRequest.procedures))
     # `col == None` compiles to IS NULL and would match unassigned rows, so a missing id sees nothing.
-    match principal.role:
-        case Role.member if principal.member_id is not None:
-            return query.where(AuthRequest.member_id == principal.member_id)
-        case Role.provider_office if principal.practice_id is not None:
-            return query.where(AuthRequest.practice_id == principal.practice_id)
-        case Role.reviewer if principal.reviewer_id is not None:
+    match current_user.role:
+        case Role.member if current_user.member_id is not None:
+            return query.where(PriorAuthRequest.member_id == current_user.member_id)
+        case Role.office if current_user.practice_id is not None:
+            return query.where(PriorAuthRequest.practice_id == current_user.practice_id)
+        case Role.reviewer if current_user.reviewer_id is not None:
             return query.where(
                 or_(
-                    AuthRequest.assigned_reviewer_id == principal.reviewer_id,
-                    AuthRequest.decided_by_reviewer_id == principal.reviewer_id,
+                    PriorAuthRequest.assigned_reviewer_id == current_user.reviewer_id,
+                    PriorAuthRequest.decided_by_reviewer_id == current_user.reviewer_id,
                 )
             )
         case Role.admin:
@@ -30,8 +30,12 @@ def visible_requests(principal: Principal) -> Select[tuple[AuthRequest]]:
             return query.where(false())  # unknown role or missing id sees nothing
 
 
-def get_visible(db: Session, principal: Principal, request_id: uuid.UUID) -> AuthRequest:
-    found = db.scalars(visible_requests(principal).where(AuthRequest.id == request_id)).first()
+def get_visible_request(
+    db: Session, current_user: CurrentUser, request_id: uuid.UUID
+) -> PriorAuthRequest:
+    found = db.scalars(
+        visible_requests_query(current_user).where(PriorAuthRequest.id == request_id)
+    ).first()
     if found is None:  # missing and invisible look identical: no existence leak
         raise NotFound("NOT_FOUND", "Request not found.")
     return found

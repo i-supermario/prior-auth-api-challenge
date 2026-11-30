@@ -2,7 +2,7 @@ from fastapi import Request
 
 
 def route_template(request: Request) -> str:
-    """Matched route template, e.g. /v1/provider/requests/{request_id}.
+    """Matched route template, e.g. /v1/office/requests/{request_id}.
 
     Routers carry their full /v1/... prefix on the constructor, so route.path is complete.
     """
