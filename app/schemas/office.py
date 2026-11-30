@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AliasPath, BaseModel, ConfigDict, Field
 
 
 # Types only: every business rule lives in app/services/submission.py.
@@ -112,6 +112,6 @@ class NotificationOut(BaseModel):
     id: int
     kind: str
     request_id: uuid.UUID
-    request_status: str
+    request_status: str = Field(validation_alias=AliasPath("request", "status"))
     created_at: datetime
     acknowledged_at: datetime | None

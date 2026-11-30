@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
 from app.db.models import AuditAction, AuditEvent, PhiAccessLog
+from app.request_context import RequestContext
 
 
 def record_event(
@@ -29,9 +30,8 @@ def record_event(
 def log_phi_access(
     db: Session,
     current_user: CurrentUser,
-    route: str,
-    http_request_id: str,
-    request_ids: list[uuid.UUID] | None = None,
+    context: RequestContext,
+    request_ids: list[uuid.UUID],
     attempt_ids: list[int] | None = None,
 ) -> None:
     """Add one phi_access_log row for an HTTP call that returned PHI. Never commits."""
@@ -39,9 +39,9 @@ def log_phi_access(
         PhiAccessLog(
             actor_user_id=current_user.user_id,
             actor_role=current_user.role.value,
-            route=route,
-            http_request_id=http_request_id,
-            request_ids=request_ids or [],
+            route=context.route,
+            http_request_id=context.http_request_id,
+            request_ids=request_ids,
             attempt_ids=attempt_ids or [],
         )
     )

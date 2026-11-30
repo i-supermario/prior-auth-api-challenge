@@ -1,7 +1,6 @@
 """HTTP routes for provider office users. Business rules live in app/services."""
 
 import uuid
-from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, Header, Response
 
@@ -10,9 +9,9 @@ from app.auth import office_only
 from app.db.models import Notification, PriorAuthRequest, RequestStatus
 from app.schemas.common import error_responses
 from app.schemas.office import NotificationOut, OfficeRequestOut
-from app.services.notifications import NotificationService
-from app.services.request_reads import RequestReadService
-from app.services.submission import SubmissionService
+from app.services.notifications import NotificationServiceDep
+from app.services.request_reads import RequestReadServiceDep
+from app.services.submission import SubmissionServiceDep
 
 router = APIRouter(prefix="/v1/office", tags=["office"], dependencies=[Depends(office_only)])
 
@@ -22,15 +21,16 @@ router = APIRouter(prefix="/v1/office", tags=["office"], dependencies=[Depends(o
     status_code=201,
     response_model=OfficeRequestOut,
     summary="Submit a prior-authorization request",
+    description="201 with the new request. Send an `Idempotency-Key` header so a retry cannot create a duplicate: the same key and body returns the original request with 200.",
     responses=error_responses(401, 403, 409, 422),
 )
 def submit_request(
-    service: Annotated[SubmissionService, Depends()],
+    service: SubmissionServiceDep,
     response: Response,
     body: dict = Body(...),  # raw dict: the service validates it, so rejections are recorded
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> PriorAuthRequest:
-    prior_auth_request, created = service.submit(body, idempotency_key)
+    prior_auth_request, created = service.submit_request(body, idempotency_key)
     if not created:
         response.status_code = 200  # idempotent replay
     return prior_auth_request
@@ -44,9 +44,7 @@ def submit_request(
     responses=error_responses(401, 403, 422),
 )
 def list_requests(
-    page: PageDep,
-    service: Annotated[RequestReadService, Depends()],
-    status: RequestStatus | None = None,
+    service: RequestReadServiceDep, page: PageDep, status: RequestStatus | None = None
 ) -> list[PriorAuthRequest]:
     return service.list_requests(status=status, limit=page.limit, offset=page.offset)
 
@@ -58,10 +56,7 @@ def list_requests(
     description="Returns 404 for a request that does not exist or belongs to another practice.",
     responses=error_responses(401, 403, 404, 422),
 )
-def get_request(
-    request_id: uuid.UUID,
-    service: Annotated[RequestReadService, Depends()],
-) -> PriorAuthRequest:
+def get_request(service: RequestReadServiceDep, request_id: uuid.UUID) -> PriorAuthRequest:
     return service.get_request(request_id)
 
 
@@ -73,37 +68,19 @@ def get_request(
     responses=error_responses(401, 403, 422),
 )
 def list_notifications(
-    page: PageDep,
-    service: Annotated[NotificationService, Depends()],
-    unacknowledged: bool = False,
-) -> list[NotificationOut]:
-    rows = service.list_notifications(
+    service: NotificationServiceDep, page: PageDep, unacknowledged: bool = False
+) -> list[Notification]:
+    return service.list_notifications(
         unacknowledged=unacknowledged, limit=page.limit, offset=page.offset
     )
-    return [to_notification_out(n, status) for n, status in rows]
 
 
 @router.post(
-    "/notifications/{notification_id}/ack",
+    "/notifications/{notification_id}/acknowledge",
     response_model=NotificationOut,
     summary="Acknowledge a notification",
     description="Idempotent: acknowledging twice keeps the first acknowledgement time.",
     responses=error_responses(401, 403, 404, 422),
 )
-def acknowledge_notification(
-    notification_id: int,
-    service: Annotated[NotificationService, Depends()],
-) -> NotificationOut:
-    notification, status = service.acknowledge(notification_id)
-    return to_notification_out(notification, status)
-
-
-def to_notification_out(notification: Notification, request_status: str) -> NotificationOut:
-    return NotificationOut(
-        id=notification.id,
-        kind=notification.kind,
-        request_id=notification.request_id,
-        request_status=request_status,
-        created_at=notification.created_at,
-        acknowledged_at=notification.acknowledged_at,
-    )
+def acknowledge_notification(service: NotificationServiceDep, notification_id: int) -> Notification:
+    return service.acknowledge_notification(notification_id)

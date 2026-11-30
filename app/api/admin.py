@@ -2,9 +2,9 @@
 
 import uuid
 from datetime import datetime
-from typing import Annotated
 
 from fastapi import APIRouter, Depends
+from sqlalchemy import Row
 
 from app.api.paging import PageDep
 from app.auth import admin_only
@@ -17,8 +17,8 @@ from app.schemas.admin import (
     SubmissionAttemptOut,
 )
 from app.schemas.common import error_responses
-from app.services.admin import AdminService
-from app.services.request_reads import RequestReadService
+from app.services.admin import AdminServiceDep
+from app.services.request_reads import RequestReadServiceDep
 
 router = APIRouter(prefix="/v1/admin", tags=["admin"], dependencies=[Depends(admin_only)])
 
@@ -31,8 +31,8 @@ router = APIRouter(prefix="/v1/admin", tags=["admin"], dependencies=[Depends(adm
     responses=error_responses(401, 403, 422),
 )
 def list_requests(
+    service: RequestReadServiceDep,
     page: PageDep,
-    service: Annotated[RequestReadService, Depends()],
     status: RequestStatus | None = None,
     practice_id: str | None = None,
     reviewer_id: str | None = None,
@@ -55,10 +55,7 @@ def list_requests(
     description="Any request, with assignment and submitter details.",
     responses=error_responses(401, 403, 404, 422),
 )
-def get_request(
-    request_id: uuid.UUID,
-    service: Annotated[RequestReadService, Depends()],
-) -> PriorAuthRequest:
+def get_request(service: RequestReadServiceDep, request_id: uuid.UUID) -> PriorAuthRequest:
     return service.get_request(request_id)
 
 
@@ -70,11 +67,9 @@ def get_request(
     responses=error_responses(401, 403, 404, 409, 422),
 )
 def reassign_request(
-    request_id: uuid.UUID,
-    body: ReassignmentIn,
-    service: Annotated[AdminService, Depends()],
+    service: AdminServiceDep, request_id: uuid.UUID, body: ReassignmentIn
 ) -> PriorAuthRequest:
-    return service.reassign(request_id, body.reviewer_id, body.reason)
+    return service.reassign_request(request_id, body.reviewer_id, body.reason)
 
 
 @router.get(
@@ -84,30 +79,27 @@ def reassign_request(
     description="Every state change, oldest first.",
     responses=error_responses(401, 403, 404, 422),
 )
-def audit_trail(
-    request_id: uuid.UUID,
-    service: Annotated[AdminService, Depends()],
-) -> list[AuditEvent]:
-    return service.audit_trail(request_id)
+def list_audit_events(service: AdminServiceDep, request_id: uuid.UUID) -> list[AuditEvent]:
+    return service.list_audit_events(request_id)
 
 
 @router.get(
     "/submission-attempts",
     response_model=list[SubmissionAttemptOut],
     summary="Find submission attempts",
-    description="Accepted and rejected submissions with their payload and errors. Look one up by the `request_id` an office quotes.",
+    description="Accepted and rejected submissions with their payload and errors, newest first. Look one up by the `request_id` an office quotes.",
     responses=error_responses(401, 403, 422),
 )
-def submission_attempts(
+def list_submission_attempts(
+    service: AdminServiceDep,
     page: PageDep,
-    service: Annotated[AdminService, Depends()],
     http_request_id: str | None = None,
     practice_id: str | None = None,
     user_id: str | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
 ) -> list[SubmissionAttempt]:
-    return service.search_submission_attempts(
+    return service.list_submission_attempts(
         http_request_id=http_request_id,
         practice_id=practice_id,
         user_id=user_id,
@@ -122,13 +114,8 @@ def submission_attempts(
     "/reviewers/workload",
     response_model=list[ReviewerWorkloadOut],
     summary="Reviewer workload",
-    description="Open requests per reviewer.",
+    description="Open requests per reviewer, including reviewers with none.",
     responses=error_responses(401, 403),
 )
-def reviewer_workload(
-    service: Annotated[AdminService, Depends()],
-) -> list[ReviewerWorkloadOut]:
-    return [
-        ReviewerWorkloadOut(reviewer_id=r.id, name=r.name, open_requests=n)
-        for r, n in service.reviewer_workload()
-    ]
+def list_reviewer_workload(service: AdminServiceDep) -> list[Row]:
+    return service.list_reviewer_workload()

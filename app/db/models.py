@@ -192,3 +192,5 @@ class Notification(Base):
     kind: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     acknowledged_at: Mapped[datetime | None]
+
+    request: Mapped[PriorAuthRequest] = relationship()

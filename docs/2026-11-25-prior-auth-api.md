@@ -485,7 +485,7 @@ def test_malformed_json_422_problem(...): field == "procedures.0.units" for unit
   - `list_notifications(db: Session, practice_id: str, unacknowledged: bool, limit: int) -> list[Notification]`, oldest first.
   - `acknowledge(db: Session, current_user: CurrentUser, notification_id: int, now: datetime) -> Notification`: `NotFound` if it belongs to another practice; idempotent if already acknowledged; writes audit `notification_acknowledged`.
   - `NotificationOut(id, kind, request_id, request_status, created_at, acknowledged_at)`.
-  - Routes `GET /v1/office/notifications?unacknowledged=true` and `POST /v1/office/notifications/{id}/ack`.
+  - Routes `GET /v1/office/notifications?unacknowledged=true` and `POST /v1/office/notifications/{id}/acknowledge`.
 - [ ] **Step 1: Write failing tests:**
   - `test_decision_notification_visible_to_submitting_practice`
   - `test_other_practice_cannot_see_or_ack_404`

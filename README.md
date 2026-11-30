@@ -43,8 +43,9 @@ More: [curl walkthrough](docs/walkthrough.md) · [architecture, limitations, AWS
 ```
 app/api/        routes: HTTP only (params, status codes, response models). Each router
                 checks the role once (APIRouter dependencies); each route asks for one
-                service, e.g. `service: Annotated[ReviewService, Depends()]`, and makes
-                one call.
+                service by its alias, e.g. `service: ReviewServiceDep`, makes one call,
+                and returns what the service returned; `response_model` picks the fields.
+                A route and its service method share one name (claim_request, ...).
 app/services/   business rules. One class per area (SubmissionService, ReviewService,
                 RequestReadService, NotificationService, AdminService). FastAPI builds
                 each from its constructor's dependencies (SessionDep, CurrentUserDep,

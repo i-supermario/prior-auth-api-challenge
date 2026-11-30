@@ -312,7 +312,7 @@ When a request is decided we create one notification for your practice. There is
 | Call | Behavior |
 |---|---|
 | `GET /v1/office/notifications?unacknowledged=true` | Oldest first. `limit` 1 to 100, default 50; `offset` default 0. Without `unacknowledged=true`, acknowledged ones are included too. |
-| `POST /v1/office/notifications/{id}/ack` | Marks it handled. Idempotent: repeating it is safe and keeps the first `acknowledged_at`. `404 NOT_FOUND` for an id that is not your practice's. |
+| `POST /v1/office/notifications/{id}/acknowledge` | Marks it handled. Idempotent: repeating it is safe and keeps the first `acknowledged_at`. `404 NOT_FOUND` for an id that is not your practice's. |
 
 Notification:
 
@@ -331,7 +331,7 @@ Loop:
 
 1. `GET /v1/office/notifications?unacknowledged=true`.
 2. For each, fetch `GET /v1/office/requests/{request_id}` and store the result.
-3. `POST .../ack` for each one you stored.
+3. `POST .../acknowledge` for each one you stored.
 4. Sleep, repeat. If a poll returns a full page (`limit` items), poll again immediately.
 
 Unacknowledged notifications stay in the list, so a crash between steps 2 and 3 only repeats work. Deduplicate on notification `id`. `request_status` is the request's status at read time.

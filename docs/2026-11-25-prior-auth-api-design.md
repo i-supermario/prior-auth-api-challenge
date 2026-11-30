@@ -278,7 +278,7 @@ Decisions:
 
 - The decision transaction inserts a `notifications` row for the submitting practice.
 - `GET /v1/office/notifications?unacknowledged=true` and
-  `POST /v1/office/notifications/{id}/ack`.
+  `POST /v1/office/notifications/{id}/acknowledge`.
 - Webhook push to partner systems is **out of scope**; the outbox table is what a
   future delivery worker would drain (noted in README).
 

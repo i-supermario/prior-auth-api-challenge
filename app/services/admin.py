@@ -1,7 +1,9 @@
 import uuid
 from datetime import datetime
+from typing import Annotated
 
-from sqlalchemy import func, select
+from fastapi import Depends
+from sqlalchemy import Row, func, select
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUserDep
@@ -72,7 +74,9 @@ class AdminService:
         self.now = now
         self.context = context
 
-    def reassign(self, request_id: uuid.UUID, reviewer_id: str, reason: str) -> PriorAuthRequest:
+    def reassign_request(
+        self, request_id: uuid.UUID, reviewer_id: str, reason: str
+    ) -> PriorAuthRequest:
         """Hand an open request to another reviewer, with a reason for the audit trail. Commits."""
         db = self.db
         # Lock first, so a concurrent claim or decision can't slip in between our checks and
@@ -109,7 +113,7 @@ class AdminService:
         db.commit()
         return found
 
-    def audit_trail(self, request_id: uuid.UUID) -> list[AuditEvent]:
+    def list_audit_events(self, request_id: uuid.UUID) -> list[AuditEvent]:
         """Every state change of one request, oldest first. Logged as PHI access. Commits."""
         get_visible_request(self.db, self.current_user, request_id)  # 404 for an unknown request
         events = list(
@@ -119,10 +123,11 @@ class AdminService:
                 .order_by(AuditEvent.occurred_at, AuditEvent.id)
             )
         )
-        self._log_access(request_ids=[request_id])
+        log_phi_access(self.db, self.current_user, self.context, [request_id])
+        self.db.commit()
         return events
 
-    def search_submission_attempts(
+    def list_submission_attempts(
         self,
         *,
         http_request_id: str | None,
@@ -150,20 +155,27 @@ class AdminService:
             query = query.where(SubmissionAttempt.received_at <= until)
         query = query.order_by(SubmissionAttempt.received_at.desc(), SubmissionAttempt.id.desc())
         rows = list(self.db.scalars(query.limit(limit).offset(offset)))
-        self._log_access(
+        log_phi_access(
+            self.db,
+            self.current_user,
+            self.context,
             request_ids=[a.prior_auth_request_id for a in rows if a.prior_auth_request_id],
             attempt_ids=[a.id for a in rows],
         )
+        self.db.commit()
         return rows
 
-    def reviewer_workload(self) -> list[tuple[Reviewer, int]]:
+    def list_reviewer_workload(self) -> list[Row]:
         """Every reviewer with their count of in_review requests; the outer join keeps zeros.
 
-        No PHI (reviewer names and counts only), so nothing is logged.
+        Rows have reviewer_id, name and open_requests. No PHI, so nothing is logged.
         """
-        count = func.count(PriorAuthRequest.id)
         query = (
-            select(Reviewer, count)
+            select(
+                Reviewer.id.label("reviewer_id"),
+                Reviewer.name,
+                func.count(PriorAuthRequest.id).label("open_requests"),
+            )
             .outerjoin(
                 PriorAuthRequest,
                 (PriorAuthRequest.assigned_reviewer_id == Reviewer.id)
@@ -172,17 +184,7 @@ class AdminService:
             .group_by(Reviewer.id)
             .order_by(Reviewer.name, Reviewer.id)
         )
-        return [(reviewer, n) for reviewer, n in self.db.execute(query)]
+        return list(self.db.execute(query))
 
-    def _log_access(
-        self, *, request_ids: list[uuid.UUID], attempt_ids: list[int] | None = None
-    ) -> None:
-        log_phi_access(
-            self.db,
-            self.current_user,
-            self.context.route,
-            self.context.http_request_id,
-            request_ids,
-            attempt_ids,
-        )
-        self.db.commit()
+
+AdminServiceDep = Annotated[AdminService, Depends()]

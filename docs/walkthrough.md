@@ -39,7 +39,7 @@ curl -s $API/member/requests/$ID -H "Authorization: Bearer $MEMBER"
 # 6. Office polls for the decision notification, then acknowledges it.
 curl -s "$API/office/notifications?unacknowledged=true" -H "Authorization: Bearer $OFFICE" | tee /tmp/notes.json
 N=$(json "d[0]['id']" < /tmp/notes.json)
-curl -s -X POST $API/office/notifications/$N/ack -H "Authorization: Bearer $OFFICE"
+curl -s -X POST $API/office/notifications/$N/acknowledge -H "Authorization: Bearer $OFFICE"
 
 # 7. Admin reads the audit trail and the reviewer workload.
 curl -s $API/admin/requests/$ID/audit -H "Authorization: Bearer $ADMIN"

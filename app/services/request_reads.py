@@ -1,4 +1,7 @@
 import uuid
+from typing import Annotated
+
+from fastapi import Depends
 
 from app.auth import CurrentUserDep
 from app.db.models import PriorAuthRequest, RequestStatus
@@ -46,21 +49,16 @@ class RequestReadService:
                 .offset(offset)
             )
         )
-        self._log_access([r.id for r in rows])
+        log_phi_access(self.db, self.current_user, self.context, [r.id for r in rows])
+        self.db.commit()
         return rows
 
     def get_request(self, request_id: uuid.UUID) -> PriorAuthRequest:
         """One visible request, or NotFound. Commits the PHI log row."""
         found = get_visible_request(self.db, self.current_user, request_id)
-        self._log_access([found.id])
+        log_phi_access(self.db, self.current_user, self.context, [found.id])
+        self.db.commit()
         return found
 
-    def _log_access(self, request_ids: list[uuid.UUID]) -> None:
-        log_phi_access(
-            self.db,
-            self.current_user,
-            self.context.route,
-            self.context.http_request_id,
-            request_ids,
-        )
-        self.db.commit()
+
+RequestReadServiceDep = Annotated[RequestReadService, Depends()]

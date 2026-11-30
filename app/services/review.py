@@ -1,5 +1,7 @@
 import uuid
+from typing import Annotated
 
+from fastapi import Depends
 from sqlalchemy import Exists, select, update
 from sqlalchemy.orm import Session, selectinload
 
@@ -160,17 +162,11 @@ class ReviewService:
                 .offset(offset)
             )
         )
-        log_phi_access(
-            self.db,
-            self.current_user,
-            self.context.route,
-            self.context.http_request_id,
-            [r.id for r in rows],
-        )
+        log_phi_access(self.db, self.current_user, self.context, [r.id for r in rows])
         self.db.commit()
         return rows
 
-    def claim(self, request_id: uuid.UUID) -> PriorAuthRequest:
+    def claim_request(self, request_id: uuid.UUID) -> PriorAuthRequest:
         """Assign a submitted request to this reviewer. Only one reviewer can win. Commits."""
         db, reviewer_id = self.db, self.current_user.reviewer_id
         # Any existing submitted request is claimable, not only visible ones: the queue is how
@@ -212,7 +208,7 @@ class ReviewService:
         db.commit()
         return found
 
-    def decide(self, request_id: uuid.UUID, body: DecisionIn) -> PriorAuthRequest:
+    def decide_request(self, request_id: uuid.UUID, body: DecisionIn) -> PriorAuthRequest:
         """Record one outcome per procedure and finalise the request. Commits."""
         db, reviewer_id = self.db, self.current_user.reviewer_id
         found = get_visible_request(db, self.current_user, request_id)
@@ -273,3 +269,6 @@ class ReviewService:
             raise Forbidden(
                 "Only the assigned reviewer can decide this request.", code="NOT_ASSIGNEE"
             )
+
+
+ReviewServiceDep = Annotated[ReviewService, Depends()]

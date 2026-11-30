@@ -1,8 +1,10 @@
 import hashlib
 import uuid
 from datetime import date, datetime
+from typing import Annotated
 from zoneinfo import ZoneInfo
 
+from fastapi import Depends
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -298,7 +300,9 @@ class SubmissionService:
         self.now = now
         self.context = context
 
-    def submit(self, body: dict, idempotency_key: str | None) -> tuple[PriorAuthRequest, bool]:
+    def submit_request(
+        self, body: dict, idempotency_key: str | None
+    ) -> tuple[PriorAuthRequest, bool]:
         """Validate and store a submission, and record the attempt either way. Commits.
 
         Returns (request, created); created is False for an idempotent replay.
@@ -408,3 +412,6 @@ class SubmissionService:
             )
         )
         self.db.flush()
+
+
+SubmissionServiceDep = Annotated[SubmissionService, Depends()]

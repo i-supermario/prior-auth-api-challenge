@@ -112,9 +112,9 @@ def test_concurrent_claims_only_one_wins(committing_engine):
         with Session(committing_engine) as s:
             barrier.wait()
             try:
-                ReviewService(s, current_user, now, RequestContext("/test", "http-test")).claim(
-                    request_id
-                )
+                ReviewService(
+                    s, current_user, now, RequestContext("/test", "http-test")
+                ).claim_request(request_id)
                 results.append("won")
             except Conflict:
                 s.rollback()

@@ -44,16 +44,16 @@ def test_other_practice_cannot_see_or_ack_404(as_user, seeded):
     hawaii = as_user("u_hawaii_1")
     assert hawaii.get(BASE).json() == []
     nid = as_user("u_maine_1").get(BASE).json()[0]["id"]
-    r = hawaii.post(f"{BASE}/{nid}/ack")
+    r = hawaii.post(f"{BASE}/{nid}/acknowledge")
     assert r.status_code == 404 and r.json()["detail"] == "Notification not found."
-    assert hawaii.post(f"{BASE}/999999/ack").json()["detail"] == "Notification not found."
+    assert hawaii.post(f"{BASE}/999999/acknowledge").json()["detail"] == "Notification not found."
 
 
 def test_ack_removes_from_unacknowledged(as_user, seeded, frozen_now):
     rid = decided_request(as_user)
     maine = as_user("u_maine_1")
     nid = maine.get(BASE).json()[0]["id"]
-    r = maine.post(f"{BASE}/{nid}/ack")
+    r = maine.post(f"{BASE}/{nid}/acknowledge")
     assert r.status_code == 200 and r.json()["acknowledged_at"] is not None
     assert maine.get(BASE, params={"unacknowledged": "true"}).json() == []
     assert len(maine.get(BASE).json()) == 1
