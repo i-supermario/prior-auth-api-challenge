@@ -1,8 +1,8 @@
 from datetime import UTC, date, datetime, timedelta
 
-from app.api.schemas.office import ProcedureIn, SubmissionIn
 from app.db.models import Practice
-from app.domain.submission import (
+from app.schemas.office import ProcedureIn, SubmissionIn
+from app.services.submission import (
     add_one_year,
     local_today,
     normalize_submission,

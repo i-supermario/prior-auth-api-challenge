@@ -25,32 +25,42 @@ def field_errors_from_pydantic(errors: list[dict]) -> list[FieldError]:
 
 
 class DomainError(Exception):
-    """Base class for errors that become application/problem+json responses."""
+    """Base class for errors that become application/problem+json responses.
+
+    Each subclass has an HTTP status and a default code; pass `code=` for a more specific one.
+    """
 
     status: int = 500
+    code: str = "INTERNAL_ERROR"
 
-    def __init__(self, code: str, detail: str, errors: list[FieldError] | None = None):
+    def __init__(self, detail: str, errors: list[FieldError] | None = None, *, code: str = ""):
         super().__init__(detail)
-        self.code = code
         self.detail = detail
         self.errors = errors or []
+        if code:
+            self.code = code
 
 
 class ValidationFailed(DomainError):
     status = 422
+    code = "VALIDATION_FAILED"
 
 
 class NotFound(DomainError):
     status = 404
+    code = "NOT_FOUND"
 
 
 class Forbidden(DomainError):
     status = 403
+    code = "FORBIDDEN"
 
 
 class Unauthenticated(DomainError):
     status = 401
+    code = "UNAUTHENTICATED"
 
 
 class Conflict(DomainError):
     status = 409
+    code = "CONFLICT"

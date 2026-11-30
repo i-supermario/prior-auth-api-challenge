@@ -1,36 +1,46 @@
+"""HTTP routes for operations admins. Business rules live in app/services."""
+
 import uuid
 from datetime import datetime
-from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import select
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.api.routing import route_template
-from app.api.schemas.admin import (
+from app.api.routing import Page, get_page, get_request_context
+from app.auth import CurrentUser, admin_only
+from app.clock import get_now
+from app.db.models import AuditEvent, PriorAuthRequest, RequestStatus, SubmissionAttempt
+from app.db.session import get_db
+from app.schemas.admin import (
     AdminRequestOut,
     AuditEventOut,
     ReassignmentIn,
     ReviewerWorkloadOut,
     SubmissionAttemptOut,
 )
-from app.api.schemas.common import error_responses
-from app.auth import CurrentUser, Role, require_role
-from app.clock import get_now
-from app.db.models import AuditEvent, PriorAuthRequest
-from app.db.session import get_db
-from app.domain import admin
-from app.domain.audit import log_phi_access
-from app.domain.visibility import get_visible_request, visible_requests_query
+from app.schemas.common import error_responses
+from app.services.admin import AdminService
+from app.services.context import RequestContext
+from app.services.request_reads import RequestReadService
 
 router = APIRouter(prefix="/v1/admin", tags=["admin"])
-admin_only = require_role(Role.admin)
-
-Status = Literal["submitted", "in_review", "approved", "denied", "partially_approved"]
 
 
-def to_admin_out(found: PriorAuthRequest) -> AdminRequestOut:
-    return AdminRequestOut.model_validate(found, from_attributes=True)
+def get_admin_service(
+    current_user: CurrentUser = Depends(admin_only),
+    db: Session = Depends(get_db),
+    now: datetime = Depends(get_now),
+    context: RequestContext = Depends(get_request_context),
+) -> AdminService:
+    return AdminService(db, current_user, now, context)
+
+
+def get_request_reads(
+    current_user: CurrentUser = Depends(admin_only),
+    db: Session = Depends(get_db),
+    context: RequestContext = Depends(get_request_context),
+) -> RequestReadService:
+    return RequestReadService(db, current_user, context)
 
 
 @router.get(
@@ -41,36 +51,21 @@ def to_admin_out(found: PriorAuthRequest) -> AdminRequestOut:
     responses=error_responses(401, 403, 422),
 )
 def list_requests(
-    request: Request,
-    status: Status | None = None,
+    status: RequestStatus | None = None,
     practice_id: str | None = None,
     reviewer_id: str | None = None,
     member_id: str | None = None,
-    limit: int = Query(50, ge=1, le=100),
-    offset: int = Query(0, ge=0),
-    current_user: CurrentUser = Depends(admin_only),
-    db: Session = Depends(get_db),
-) -> list[AdminRequestOut]:
-    query = visible_requests_query(current_user)
-    if status is not None:
-        query = query.where(PriorAuthRequest.status == status)
-    if practice_id is not None:
-        query = query.where(PriorAuthRequest.practice_id == practice_id)
-    if reviewer_id is not None:
-        query = query.where(PriorAuthRequest.assigned_reviewer_id == reviewer_id)
-    if member_id is not None:
-        query = query.where(PriorAuthRequest.member_id == member_id)
-    rows = db.scalars(
-        query.order_by(PriorAuthRequest.submitted_at.desc(), PriorAuthRequest.id)
-        .limit(limit)
-        .offset(offset)
-    ).all()
-    out = [to_admin_out(r) for r in rows]  # before commit: commit expires the loaded rows
-    log_phi_access(
-        db, current_user, route_template(request), request.state.request_id, [r.id for r in rows]
+    page: Page = Depends(get_page),
+    service: RequestReadService = Depends(get_request_reads),
+) -> list[PriorAuthRequest]:
+    return service.list_requests(
+        status=status,
+        practice_id=practice_id,
+        reviewer_id=reviewer_id,
+        member_id=member_id,
+        limit=page.limit,
+        offset=page.offset,
     )
-    db.commit()
-    return out
 
 
 @router.get(
@@ -82,15 +77,9 @@ def list_requests(
 )
 def get_request(
     request_id: uuid.UUID,
-    request: Request,
-    current_user: CurrentUser = Depends(admin_only),
-    db: Session = Depends(get_db),
-) -> AdminRequestOut:
-    found = get_visible_request(db, current_user, request_id)
-    out = to_admin_out(found)
-    log_phi_access(db, current_user, route_template(request), request.state.request_id, [found.id])
-    db.commit()
-    return out
+    service: RequestReadService = Depends(get_request_reads),
+) -> PriorAuthRequest:
+    return service.get_request(request_id)
 
 
 @router.post(
@@ -103,14 +92,9 @@ def get_request(
 def reassign_request(
     request_id: uuid.UUID,
     body: ReassignmentIn,
-    current_user: CurrentUser = Depends(admin_only),
-    db: Session = Depends(get_db),
-    now: datetime = Depends(get_now),
-) -> AdminRequestOut:
-    found = admin.reassign(db, current_user, request_id, body.reviewer_id, body.reason, now)
-    out = to_admin_out(found)
-    db.commit()
-    return out
+    service: AdminService = Depends(get_admin_service),
+) -> PriorAuthRequest:
+    return service.reassign(request_id, body.reviewer_id, body.reason)
 
 
 @router.get(
@@ -122,22 +106,9 @@ def reassign_request(
 )
 def audit_trail(
     request_id: uuid.UUID,
-    request: Request,
-    current_user: CurrentUser = Depends(admin_only),
-    db: Session = Depends(get_db),
-) -> list[AuditEventOut]:
-    get_visible_request(db, current_user, request_id)  # 404 for an unknown request
-    events = db.scalars(
-        select(AuditEvent)
-        .where(AuditEvent.request_id == request_id)
-        .order_by(AuditEvent.occurred_at, AuditEvent.id)
-    ).all()
-    out = [AuditEventOut.model_validate(e, from_attributes=True) for e in events]
-    log_phi_access(
-        db, current_user, route_template(request), request.state.request_id, [request_id]
-    )
-    db.commit()
-    return out
+    service: AdminService = Depends(get_admin_service),
+) -> list[AuditEvent]:
+    return service.audit_trail(request_id)
 
 
 @router.get(
@@ -148,33 +119,25 @@ def audit_trail(
     responses=error_responses(401, 403, 422),
 )
 def submission_attempts(
-    request: Request,
     http_request_id: str | None = None,
     practice_id: str | None = None,
     user_id: str | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
-    limit: int = Query(50, ge=1, le=200),
-    current_user: CurrentUser = Depends(admin_only),
-    db: Session = Depends(get_db),
-) -> list[SubmissionAttemptOut]:
-    rows = admin.search_submission_attempts(
-        db, http_request_id, practice_id, user_id, since, until, limit
+    page: Page = Depends(get_page),
+    service: AdminService = Depends(get_admin_service),
+) -> list[SubmissionAttempt]:
+    return service.search_submission_attempts(
+        http_request_id=http_request_id,
+        practice_id=practice_id,
+        user_id=user_id,
+        since=since,
+        until=until,
+        limit=page.limit,
+        offset=page.offset,
     )
-    out = [SubmissionAttemptOut.model_validate(a, from_attributes=True) for a in rows]
-    log_phi_access(
-        db,
-        current_user,
-        route_template(request),
-        request.state.request_id,
-        request_ids=[a.prior_auth_request_id for a in rows if a.prior_auth_request_id is not None],
-        attempt_ids=[a.id for a in rows],
-    )
-    db.commit()
-    return out
 
 
-# No PHI here (reviewer names and counts only), so no phi_access_log row.
 @router.get(
     "/reviewers/workload",
     response_model=list[ReviewerWorkloadOut],
@@ -183,10 +146,9 @@ def submission_attempts(
     responses=error_responses(401, 403),
 )
 def reviewer_workload(
-    current_user: CurrentUser = Depends(admin_only),
-    db: Session = Depends(get_db),
+    service: AdminService = Depends(get_admin_service),
 ) -> list[ReviewerWorkloadOut]:
     return [
         ReviewerWorkloadOut(reviewer_id=r.id, name=r.name, open_requests=n)
-        for r, n in admin.reviewer_workload(db)
+        for r, n in service.reviewer_workload()
     ]

@@ -1,26 +1,40 @@
+"""HTTP routes for clinical reviewers. Business rules live in app/services."""
+
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.api.routing import route_template
-from app.api.schemas.common import error_responses
-from app.api.schemas.reviewer import DecisionIn, ReviewerRequestOut
-from app.auth import CurrentUser, Role, require_role
+from app.api.routing import Page, get_page, get_request_context
+from app.auth import CurrentUser, reviewer_only
 from app.clock import get_now
 from app.db.models import PriorAuthRequest
 from app.db.session import get_db
-from app.domain import review
-from app.domain.audit import log_phi_access
-from app.domain.visibility import get_visible_request, visible_requests_query
+from app.schemas.common import error_responses
+from app.schemas.reviewer import DecisionIn, ReviewerRequestOut
+from app.services.context import RequestContext
+from app.services.request_reads import RequestReadService
+from app.services.review import ReviewService
 
 router = APIRouter(prefix="/v1/reviewer", tags=["reviewer"])
-reviewer_only = require_role(Role.reviewer)
 
 
-def to_reviewer_out(found: PriorAuthRequest) -> ReviewerRequestOut:
-    return ReviewerRequestOut.model_validate(found, from_attributes=True)
+def get_review_service(
+    current_user: CurrentUser = Depends(reviewer_only),
+    db: Session = Depends(get_db),
+    now: datetime = Depends(get_now),
+    context: RequestContext = Depends(get_request_context),
+) -> ReviewService:
+    return ReviewService(db, current_user, now, context)
+
+
+def get_request_reads(
+    current_user: CurrentUser = Depends(reviewer_only),
+    db: Session = Depends(get_db),
+    context: RequestContext = Depends(get_request_context),
+) -> RequestReadService:
+    return RequestReadService(db, current_user, context)
 
 
 @router.get(
@@ -31,19 +45,10 @@ def to_reviewer_out(found: PriorAuthRequest) -> ReviewerRequestOut:
     responses=error_responses(401, 403, 422),
 )
 def queue(
-    request: Request,
-    limit: int = Query(50, ge=1, le=100),
-    offset: int = Query(0, ge=0),
-    current_user: CurrentUser = Depends(reviewer_only),
-    db: Session = Depends(get_db),
-) -> list[ReviewerRequestOut]:
-    rows = review.list_queue(db, current_user.reviewer_id, limit, offset)
-    log_phi_access(
-        db, current_user, route_template(request), request.state.request_id, [r.id for r in rows]
-    )
-    out = [to_reviewer_out(r) for r in rows]  # before commit: commit expires the loaded rows
-    db.commit()
-    return out
+    page: Page = Depends(get_page),
+    service: ReviewService = Depends(get_review_service),
+) -> list[PriorAuthRequest]:
+    return service.list_queue(limit=page.limit, offset=page.offset)
 
 
 @router.post(
@@ -55,14 +60,9 @@ def queue(
 )
 def claim_request(
     request_id: uuid.UUID,
-    current_user: CurrentUser = Depends(reviewer_only),
-    db: Session = Depends(get_db),
-    now: datetime = Depends(get_now),
-) -> ReviewerRequestOut:
-    found = review.claim(db, current_user, request_id, now)
-    out = to_reviewer_out(found)  # before commit: commit expires the loaded rows
-    db.commit()
-    return out
+    service: ReviewService = Depends(get_review_service),
+) -> PriorAuthRequest:
+    return service.claim(request_id)
 
 
 @router.post(
@@ -75,14 +75,9 @@ def claim_request(
 def decide_request(
     request_id: uuid.UUID,
     body: DecisionIn,
-    current_user: CurrentUser = Depends(reviewer_only),
-    db: Session = Depends(get_db),
-    now: datetime = Depends(get_now),
-) -> ReviewerRequestOut:
-    found = review.decide(db, current_user, request_id, body, now)
-    out = to_reviewer_out(found)  # before commit: commit expires the loaded rows
-    db.commit()
-    return out
+    service: ReviewService = Depends(get_review_service),
+) -> PriorAuthRequest:
+    return service.decide(request_id, body)
 
 
 @router.get(
@@ -93,24 +88,10 @@ def decide_request(
     responses=error_responses(401, 403, 422),
 )
 def list_requests(
-    request: Request,
-    limit: int = Query(50, ge=1, le=100),
-    offset: int = Query(0, ge=0),
-    current_user: CurrentUser = Depends(reviewer_only),
-    db: Session = Depends(get_db),
-) -> list[ReviewerRequestOut]:
-    rows = db.scalars(
-        visible_requests_query(current_user)
-        .order_by(PriorAuthRequest.submitted_at.desc(), PriorAuthRequest.id)
-        .limit(limit)
-        .offset(offset)
-    ).all()
-    log_phi_access(
-        db, current_user, route_template(request), request.state.request_id, [r.id for r in rows]
-    )
-    out = [to_reviewer_out(r) for r in rows]  # before commit: commit expires the loaded rows
-    db.commit()
-    return out
+    page: Page = Depends(get_page),
+    service: RequestReadService = Depends(get_request_reads),
+) -> list[PriorAuthRequest]:
+    return service.list_requests(limit=page.limit, offset=page.offset)
 
 
 @router.get(
@@ -122,12 +103,6 @@ def list_requests(
 )
 def get_request(
     request_id: uuid.UUID,
-    request: Request,
-    current_user: CurrentUser = Depends(reviewer_only),
-    db: Session = Depends(get_db),
-) -> ReviewerRequestOut:
-    found = get_visible_request(db, current_user, request_id)
-    log_phi_access(db, current_user, route_template(request), request.state.request_id, [found.id])
-    out = to_reviewer_out(found)  # before commit: commit expires the loaded rows
-    db.commit()
-    return out
+    service: RequestReadService = Depends(get_request_reads),
+) -> PriorAuthRequest:
+    return service.get_request(request_id)

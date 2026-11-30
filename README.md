@@ -38,6 +38,22 @@ Host-side commands other than the tests (such as `uv run alembic upgrade head`) 
 
 More: [curl walkthrough](docs/walkthrough.md) · [architecture, limitations, AWS](docs/architecture.md) · [partner guide](docs/partner-guide.md) · [original challenge](docs/CHALLENGE.md)
 
+## Layers
+
+```
+app/api/        routes: HTTP only (params, status codes, response models). Each route gets
+                one service through Depends and makes one call.
+app/services/   business rules. One class per area (SubmissionService, ReviewService,
+                RequestReadService, NotificationService, AdminService). A service gets its
+                DB session, current user, clock and request context in its constructor,
+                does the whole unit of work, and commits. No FastAPI imports.
+app/schemas/    request and response models, shared by both layers.
+app/db/         SQLAlchemy models (the data layer) and the session. No repository layer:
+                SQLAlchemy already is one.
+migrations/     the schema, including the CHECK constraints and triggers that enforce the
+                compliance rules even if app code is wrong.
+```
+
 ## Decisions and assumptions
 
 1. **"Today" is the practice's local date**, so Hawaii and Maine are both judged fairly. A same-day date of service is allowed.

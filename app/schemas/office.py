@@ -4,7 +4,7 @@ from datetime import date, datetime
 from pydantic import BaseModel, ConfigDict
 
 
-# Types only: every business rule lives in app/domain/submission.py.
+# Types only: every business rule lives in app/services/submission.py.
 class ProcedureIn(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={"example": {"code": "97110", "units": 12, "units_confirmed": False}}

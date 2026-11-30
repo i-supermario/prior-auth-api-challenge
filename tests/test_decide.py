@@ -3,7 +3,6 @@ import uuid
 import pytest
 from sqlalchemy import select
 
-from app.api.schemas.reviewer import DecisionIn
 from app.auth import CurrentUser, Role
 from app.db.models import (
     AuditEvent,
@@ -12,8 +11,10 @@ from app.db.models import (
     PriorAuthRequest,
     RequestProcedure,
 )
-from app.domain import review
 from app.errors import Conflict, Forbidden
+from app.schemas.reviewer import DecisionIn
+from app.services import review
+from app.services.context import RequestContext
 
 SUBMIT = "/v1/office/requests"
 REQUESTS = "/v1/reviewer/requests"
@@ -135,6 +136,10 @@ def test_all_errors_returned_at_once(as_user, seeded):
 ADMIN = CurrentUser("u_admin", Role.admin, None, None, None)
 
 
+def service(db, user, frozen_now) -> review.ReviewService:
+    return review.ReviewService(db, user, frozen_now.value, RequestContext("/test", "http-test"))
+
+
 def body(*decisions):
     return DecisionIn.model_validate({"decisions": list(decisions)})
 
@@ -144,7 +149,7 @@ def test_not_assignee_403(as_user, seeded, frozen_now):
     r = decide(as_user, rid, [approve(p["97110"]), approve(p["97140"])], "u_rev_doc")
     assert r.status_code == 404
     with pytest.raises(Forbidden) as exc:
-        review.decide(seeded, ADMIN, uuid.UUID(rid), body(approve(p["97110"])), frozen_now.value)
+        service(seeded, ADMIN, frozen_now).decide(uuid.UUID(rid), body(approve(p["97110"])))
     assert exc.value.code == "NOT_ASSIGNEE"
 
 
@@ -155,7 +160,7 @@ def test_unclaimed_request_409_invalid_state(as_user, seeded, frozen_now):
     rid, pid = r.json()["id"], r.json()["procedures"][0]["id"]
     assert decide(as_user, rid, [approve(pid)]).status_code == 404  # not visible to a reviewer yet
     with pytest.raises(Conflict) as exc:
-        review.decide(seeded, ADMIN, uuid.UUID(rid), body(approve(pid)), frozen_now.value)
+        service(seeded, ADMIN, frozen_now).decide(uuid.UUID(rid), body(approve(pid)))
     assert exc.value.code == "INVALID_STATE"
 
 
@@ -222,12 +227,8 @@ def test_reassignment_between_load_and_lock_is_caught(as_user, seeded, frozen_no
     monkeypatch.setattr(review, "validate_decision", reassign_meanwhile)
     nurse = CurrentUser("u_rev_nurse", Role.reviewer, None, None, "rev_nurse")
     with pytest.raises(Forbidden) as exc:
-        review.decide(
-            seeded,
-            nurse,
-            uuid.UUID(rid),
-            body(approve(p["97110"]), approve(p["97140"])),
-            frozen_now.value,
+        service(seeded, nurse, frozen_now).decide(
+            uuid.UUID(rid), body(approve(p["97110"]), approve(p["97140"]))
         )
     assert exc.value.code == "NOT_ASSIGNEE"
     assert decided_events(seeded, rid) == []

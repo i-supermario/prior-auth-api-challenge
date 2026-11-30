@@ -2,10 +2,12 @@ import uuid
 
 from sqlalchemy import select
 
-from app.api.schemas.office import SubmissionIn
 from app.auth import CurrentUser, Role
 from app.db.models import AuditEvent, PriorAuthRequest, RequestProcedure, SubmissionAttempt
-from app.domain import submission
+from app.schemas.office import SubmissionIn
+from app.services import submission
+from app.services.context import RequestContext
+from app.services.submission import SubmissionService
 
 URL = "/v1/office/requests"
 
@@ -133,9 +135,10 @@ def test_concurrent_insert_with_same_key_replays(seeded, frozen_now, monkeypatch
     """Simulates losing the race: our lookup saw no row, but another request inserted first."""
     current_user = CurrentUser("u_maine_1", Role.office, None, "prac_maine", None)
     payload = SubmissionIn.model_validate(VALID_ALICE)
-    winner, created = submission.submit(
-        seeded, current_user, payload, "key-1", "http-1", frozen_now.value
+    service = SubmissionService(
+        seeded, current_user, frozen_now.value, RequestContext("/v1/office/requests", "http-1")
     )
+    winner, created = service.create_request(payload, "key-1")
     assert created
 
     real_lookup = submission.find_by_idempotency_key
@@ -146,9 +149,7 @@ def test_concurrent_insert_with_same_key_replays(seeded, frozen_now, monkeypatch
         return None if len(calls) == 1 else real_lookup(db, practice_id, key)
 
     monkeypatch.setattr(submission, "find_by_idempotency_key", miss_first_time)
-    loser, created = submission.submit(
-        seeded, current_user, payload, "key-1", "http-2", frozen_now.value
-    )
+    loser, created = service.create_request(payload, "key-1")
     assert not created and loser.id == winner.id
     assert len(calls) == 2
     assert len(seeded.scalars(select(RequestProcedure)).all()) == 1

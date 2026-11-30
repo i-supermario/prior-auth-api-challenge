@@ -5,10 +5,11 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
+from app.api.errors import domain_error_handler
+from app.api.middleware import request_context_middleware
 from app.auth import CurrentUser, Role, require_role
 from app.db.session import get_db
 from app.errors import DomainError
-from app.main import domain_error_handler, request_context_middleware
 from scripts.make_token import make_token
 
 ADMIN_ONLY = Depends(require_role(Role.admin))

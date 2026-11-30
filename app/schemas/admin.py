@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from app.api.schemas.reviewer import ReviewerRequestOut
+from app.schemas.reviewer import ReviewerRequestOut
 
 
 # Admins see everything a reviewer sees plus who submitted, who decided, and when it was assigned.

@@ -3,19 +3,17 @@ import uuid
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser
-from app.db.models import AuditEvent, PhiAccessLog
-
-AUDIT_ACTIONS = frozenset(
-    {"submitted", "claimed", "reassigned", "decided", "notification_acknowledged"}
-)
+from app.db.models import AuditAction, AuditEvent, PhiAccessLog
 
 
 def record_event(
-    db: Session, current_user: CurrentUser, action: str, request_id: uuid.UUID | None, details: dict
+    db: Session,
+    current_user: CurrentUser,
+    action: AuditAction,
+    request_id: uuid.UUID | None,
+    details: dict,
 ) -> AuditEvent:
     """Add an audit event in the caller's transaction. Never commits; occurred_at is set by the DB."""
-    if action not in AUDIT_ACTIONS:
-        raise ValueError(f"Unknown audit action: {action!r}")
     event = AuditEvent(
         request_id=request_id,
         actor_user_id=current_user.user_id,

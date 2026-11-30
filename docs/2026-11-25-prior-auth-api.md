@@ -211,7 +211,7 @@ def test_seed_is_idempotent(db): seed(db, T); seed(db, T); assert db.scalar(sele
 ### Task 4: Audit and PHI-access recording
 
 **Files:**
-- Create: `app/domain/audit.py`, `tests/test_audit.py`
+- Create: `app/services/audit.py`, `tests/test_audit.py`
 
 **Interfaces:**
 - Consumes: `CurrentUser`, models.
@@ -227,7 +227,7 @@ def test_seed_is_idempotent(db): seed(db, T); seed(db, T); assert db.scalar(sele
 ### Task 5: Submission validation rules (pure domain)
 
 **Files:**
-- Create: `app/domain/medical_codes.py`, `app/domain/submission.py` (validation part), `app/api/schemas/office.py` (input models), `tests/test_submission_rules.py`
+- Create: `app/services/medical_codes.py`, `app/services/submission.py` (validation part), `app/api/schemas/office.py` (input models), `tests/test_submission_rules.py`
 
 **Interfaces:**
 - Produces:
@@ -284,7 +284,7 @@ def test_all_errors_returned_together(): set(codes) == {"DATE_IN_PAST","INVALID_
 
 **Files:**
 - Create: `app/api/office.py` (POST only for now), `app/api/schemas/common.py`, `tests/test_submit_api.py`
-- Modify: `app/domain/submission.py`, `app/main.py` (mount the provider router)
+- Modify: `app/services/submission.py`, `app/main.py` (mount the provider router)
 
 **Interfaces:**
 - Consumes: `validate_submission`, `local_today`, `record`, `require_role(Role.office)`, `get_now`.
@@ -320,7 +320,7 @@ def test_malformed_json_422_problem(...): field == "procedures.0.units" for unit
 ### Task 7: Visibility and provider read endpoints
 
 **Files:**
-- Create: `app/domain/visibility.py`, `tests/test_visibility.py`
+- Create: `app/services/visibility.py`, `tests/test_visibility.py`
 - Modify: `app/api/office.py`
 
 **Interfaces:**
@@ -341,7 +341,7 @@ def test_malformed_json_422_problem(...): field == "procedures.0.units" for unit
 ### Task 8: Reviewer queue, claim, conflict of interest
 
 **Files:**
-- Create: `app/domain/review.py`, `app/api/reviewer.py`, `app/api/schemas/reviewer.py`, `tests/test_review_claim.py`
+- Create: `app/services/review.py`, `app/api/reviewer.py`, `app/api/schemas/reviewer.py`, `tests/test_review_claim.py`
 - Modify: `app/main.py`
 
 **Interfaces:**
@@ -372,7 +372,7 @@ def test_malformed_json_422_problem(...): field == "procedures.0.units" for unit
 
 **Files:**
 - Create: `tests/test_decide.py`
-- Modify: `app/domain/review.py`, `app/api/reviewer.py`, `app/api/schemas/reviewer.py`
+- Modify: `app/services/review.py`, `app/api/reviewer.py`, `app/api/schemas/reviewer.py`
 
 **Interfaces:**
 - Produces:
@@ -433,7 +433,7 @@ def test_malformed_json_422_problem(...): field == "procedures.0.units" for unit
 ### Task 11: Admin: oversight, reassignment, audit trail, support, workload
 
 **Files:**
-- Create: `app/domain/admin.py`, `app/api/admin.py`, `app/api/schemas/admin.py`, `tests/test_admin.py`
+- Create: `app/services/admin.py`, `app/api/admin.py`, `app/api/schemas/admin.py`, `tests/test_admin.py`
 - Modify: `app/main.py`
 
 **Interfaces:**
@@ -477,7 +477,7 @@ def test_malformed_json_422_problem(...): field == "procedures.0.units" for unit
 ### Task 12: Office notifications
 
 **Files:**
-- Create: `app/domain/notifications.py`, `tests/test_notifications.py`
+- Create: `app/services/notifications.py`, `tests/test_notifications.py`
 - Modify: `app/api/office.py`, `app/api/schemas/office.py`
 
 **Interfaces:**

@@ -2,6 +2,9 @@ import os
 
 # Before any app import: JWT_SECRET has no default. Same value as .env.example.
 os.environ.setdefault("JWT_SECRET", "dev-only-change-me-not-for-production-use")
+TEST_DATABASE_URL = os.environ.get(
+    "TEST_DATABASE_URL", "postgresql+psycopg://priorauth:priorauth@localhost:5432/priorauth_test"
+)
 
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -14,7 +17,6 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.clock import get_now
-from app.config import get_settings
 from app.db.models import User
 from app.db.session import get_db
 from app.main import create_app
@@ -25,7 +27,7 @@ from scripts.seed import seed
 def reset_schema() -> None:
     """Drop and rebuild the test schema: append-only tables cannot be truncated."""
     config = Config(str(Path(__file__).parent.parent / "alembic.ini"))
-    config.set_main_option("sqlalchemy.url", get_settings().TEST_DATABASE_URL)
+    config.set_main_option("sqlalchemy.url", TEST_DATABASE_URL)
     command.downgrade(config, "base")
     command.upgrade(config, "head")
 
@@ -34,7 +36,7 @@ def reset_schema() -> None:
 def migrated_engine():
     """Engine for TEST_DATABASE_URL with the schema at `head`. Built once per test run."""
     reset_schema()
-    engine = create_engine(get_settings().TEST_DATABASE_URL)
+    engine = create_engine(TEST_DATABASE_URL)
     yield engine
     engine.dispose()
 
@@ -56,7 +58,9 @@ def db(migrated_engine):
     """
     connection = migrated_engine.connect()
     outer = connection.begin()
-    session = Session(bind=connection, join_transaction_mode="create_savepoint")
+    session = Session(
+        bind=connection, join_transaction_mode="create_savepoint", expire_on_commit=False
+    )
     yield session
     session.close()
     outer.rollback()

@@ -13,6 +13,10 @@ def get_engine() -> Engine:
 
 
 def get_db() -> Iterator[Session]:
-    """FastAPI dependency: one session per HTTP request."""
-    with Session(get_engine()) as session:
+    """FastAPI dependency: one session per HTTP request.
+
+    expire_on_commit=False: services commit, then routes build the response from the same
+    objects, so they must stay loaded after the commit.
+    """
+    with Session(get_engine(), expire_on_commit=False) as session:
         yield session

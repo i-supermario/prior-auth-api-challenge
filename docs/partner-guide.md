@@ -311,7 +311,7 @@ When a request is decided we create one notification for your practice. There is
 
 | Call | Behavior |
 |---|---|
-| `GET /v1/office/notifications?unacknowledged=true` | Oldest first. `limit` 1 to 100, default 50. Without `unacknowledged=true`, acknowledged ones are included too. |
+| `GET /v1/office/notifications?unacknowledged=true` | Oldest first. `limit` 1 to 100, default 50; `offset` default 0. Without `unacknowledged=true`, acknowledged ones are included too. |
 | `POST /v1/office/notifications/{id}/ack` | Marks it handled. Idempotent: repeating it is safe and keeps the first `acknowledged_at`. `404 NOT_FOUND` for an id that is not your practice's. |
 
 Notification:

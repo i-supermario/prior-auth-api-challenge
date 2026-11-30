@@ -8,8 +8,9 @@ from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser, Role
 from app.db.models import AuditEvent, PriorAuthRequest, RequestProcedure
-from app.domain.review import claim
 from app.errors import Conflict
+from app.services.context import RequestContext
+from app.services.review import ReviewService
 from scripts.seed import seed
 from tests.test_visibility import submit
 
@@ -111,8 +112,9 @@ def test_concurrent_claims_only_one_wins(committing_engine):
         with Session(committing_engine) as s:
             barrier.wait()
             try:
-                claim(s, current_user, request_id, now)
-                s.commit()
+                ReviewService(s, current_user, now, RequestContext("/test", "http-test")).claim(
+                    request_id
+                )
                 results.append("won")
             except Conflict:
                 s.rollback()

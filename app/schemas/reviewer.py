@@ -1,8 +1,7 @@
-from typing import Literal
-
 from pydantic import BaseModel, ConfigDict
 
-from app.api.schemas.office import OfficeProcedureOut, OfficeRequestOut
+from app.db.models import Outcome
+from app.schemas.office import OfficeProcedureOut, OfficeRequestOut
 
 
 # Reviewers also see who holds the request and the rationale behind each outcome.
@@ -27,7 +26,7 @@ class ProcedureDecisionIn(BaseModel):
         }
     )
     procedure_id: int
-    outcome: Literal["approved", "denied"]
+    outcome: Outcome
     denial_reason_code: str | None = None
     rationale: str | None = None
 

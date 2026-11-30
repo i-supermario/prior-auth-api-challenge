@@ -3,6 +3,7 @@ which is the source of truth for DB-enforced invariants."""
 
 import uuid
 from datetime import date, datetime
+from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import BigInteger, ForeignKey, Text, func
@@ -10,6 +11,29 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import DateTime
+
+
+class RequestStatus(StrEnum):
+    submitted = "submitted"  # waiting in the queue
+    in_review = "in_review"  # claimed or assigned to a reviewer
+    approved = "approved"
+    denied = "denied"
+    partially_approved = "partially_approved"
+
+
+class Outcome(StrEnum):
+    """The decision on one procedure line."""
+
+    approved = "approved"
+    denied = "denied"
+
+
+class AuditAction(StrEnum):
+    submitted = "submitted"
+    claimed = "claimed"
+    reassigned = "reassigned"
+    decided = "decided"
+    notification_acknowledged = "notification_acknowledged"
 
 
 class Base(DeclarativeBase):
@@ -101,6 +125,7 @@ class PriorAuthRequest(Base):
     procedures: Mapped[list["RequestProcedure"]] = relationship(
         order_by="RequestProcedure.id", back_populates="request"
     )
+    practice: Mapped[Practice] = relationship()
 
 
 class RequestProcedure(Base):
@@ -116,6 +141,7 @@ class RequestProcedure(Base):
     rationale: Mapped[str | None] = mapped_column(Text)
 
     request: Mapped[PriorAuthRequest] = relationship(back_populates="procedures")
+    denial_reason: Mapped[DenialReason | None] = relationship()
 
 
 class AuditEvent(Base):
