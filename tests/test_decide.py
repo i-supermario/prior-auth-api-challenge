@@ -139,7 +139,7 @@ ADMIN = CurrentUser("u_admin", Role.admin, None, None, None)
 
 def service(db, user, frozen_now) -> review.ReviewService:
     audit = AuditService(db, user, RequestContext("/test", "http-test"))
-    return review.ReviewService(db, user, frozen_now.value, audit)
+    return review.ReviewService(db, user, audit)
 
 
 def body(*decisions):

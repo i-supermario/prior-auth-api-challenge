@@ -116,7 +116,6 @@ def test_concurrent_claims_only_one_wins(committing_engine):
                 ReviewService(
                     s,
                     current_user,
-                    now,
                     AuditService(s, current_user, RequestContext("/test", "t")),
                 ).claim_request(request_id)
                 results.append("won")

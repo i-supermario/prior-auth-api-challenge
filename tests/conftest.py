@@ -16,7 +16,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.clock import get_now
 from app.db.models import User
 from app.db.session import get_db
 from app.main import create_app
@@ -76,23 +75,33 @@ def seeded(db):
 
 
 class FrozenNow:
-    """Tests can change `.value` mid-test; the get_now override returns the current value."""
+    """The test clock. Python's clock reads `.value`; setting it moves the clock."""
 
-    def __init__(self):
+    def __init__(self, traveller):
+        self._traveller = traveller
         self.value = datetime(2026, 11, 25, 18, 0, tzinfo=UTC)
 
+    @property
+    def value(self) -> datetime:
+        return self._value
+
+    @value.setter
+    def value(self, when: datetime) -> None:
+        self._value = when
+        self._traveller.move_to(when, tick=False)
+
+
+@pytest.fixture(autouse=True)
+def frozen_now(time_machine):
+    """Every test runs at 2026-11-25 18:00 UTC: time-machine freezes datetime.now()."""
+    return FrozenNow(time_machine)
+
 
 @pytest.fixture
-def frozen_now():
-    return FrozenNow()
-
-
-@pytest.fixture
-def as_user(seeded, frozen_now):
+def as_user(seeded):
     """Factory: as_user("u_alice") -> TestClient sending that user's bearer token."""
     app = create_app()
     app.dependency_overrides[get_db] = lambda: seeded
-    app.dependency_overrides[get_now] = lambda: frozen_now.value
 
     def make(user_id: str) -> TestClient:
         role = seeded.get(User, user_id).role

@@ -1,5 +1,6 @@
 import hashlib
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends
@@ -9,7 +10,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUserDep
-from app.clock import NowDep
 from app.db.models import (
     AuditAction,
     Practice,
@@ -82,13 +82,12 @@ class SubmissionService:
         self,
         db: SessionDep,
         current_user: CurrentUserDep,
-        now: NowDep,
         context: RequestContextDep,
         audit: AuditServiceDep,
     ):
         self.db = db
         self.current_user = current_user
-        self.now = now
+        self.now = datetime.now(UTC)  # one moment for the whole request
         self.context = context
         self.audit = audit
 

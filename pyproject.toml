@@ -31,6 +31,7 @@ dev = [
     "httpx>=0.28.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+    "time-machine>=3.6.0",
 ]
 
 [tool.ruff.lint.flake8-bugbear]

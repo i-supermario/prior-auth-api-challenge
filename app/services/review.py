@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends
@@ -6,7 +7,6 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
 from app.auth import CurrentUserDep
-from app.clock import NowDep
 from app.db.models import (
     AuditAction,
     Notification,
@@ -29,12 +29,11 @@ class ReviewService:
         self,
         db: SessionDep,
         current_user: CurrentUserDep,
-        now: NowDep,
         audit: AuditServiceDep,
     ):
         self.db = db
         self.current_user = current_user
-        self.now = now
+        self.now = datetime.now(UTC)  # one moment for the whole request
         self.audit = audit
 
     def list_queue(self, *, limit: int, offset: int) -> list[PriorAuthRequest]:

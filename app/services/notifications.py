@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends
@@ -5,7 +6,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.auth import CurrentUserDep
-from app.clock import NowDep
 from app.db.models import AuditAction, Notification
 from app.db.session import SessionDep
 from app.errors import NotFound
@@ -19,12 +19,11 @@ class NotificationService:
         self,
         db: SessionDep,
         current_user: CurrentUserDep,
-        now: NowDep,
         audit: AuditServiceDep,
     ):
         self.db = db
         self.current_user = current_user
-        self.now = now
+        self.now = datetime.now(UTC)  # one moment for the whole request
         self.audit = audit
 
     def list_notifications(

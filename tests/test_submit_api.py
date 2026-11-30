@@ -138,7 +138,7 @@ def test_concurrent_insert_with_same_key_replays(seeded, frozen_now, monkeypatch
     payload = SubmissionIn.model_validate(VALID_ALICE)
     context = RequestContext("/v1/office/requests", "http-1")
     audit = AuditService(seeded, current_user, context)
-    service = SubmissionService(seeded, current_user, frozen_now.value, context, audit)
+    service = SubmissionService(seeded, current_user, context, audit)
     winner, created = service.create_request(payload, "key-1")
     assert created
 

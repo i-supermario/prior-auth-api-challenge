@@ -1,12 +1,11 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends
 from sqlalchemy import Row, func, select
 
 from app.auth import CurrentUserDep
-from app.clock import NowDep
 from app.db.models import (
     AuditAction,
     AuditEvent,
@@ -30,12 +29,11 @@ class AdminService:
         self,
         db: SessionDep,
         current_user: CurrentUserDep,
-        now: NowDep,
         audit: AuditServiceDep,
     ):
         self.db = db
         self.current_user = current_user
-        self.now = now
+        self.now = datetime.now(UTC)  # one moment for the whole request
         self.audit = audit
 
     def reassign_request(

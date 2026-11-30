@@ -49,7 +49,9 @@ app/api/        routes: HTTP only (params, status codes, response models). Each 
 app/services/   business rules. One class per area (SubmissionService, ReviewService,
                 RequestReadService, NotificationService, AdminService). FastAPI builds
                 each from its constructor's dependencies (SessionDep, CurrentUserDep,
-                NowDep, AuditServiceDep, ...), and it does the whole unit of work and commits.
+                AuditServiceDep, ...), and it does the whole unit of work and commits.
+                A service reads the clock once, when it is built, so one request uses one
+                "now". Tests freeze the clock with time-machine (tests/conftest.py).
                 AuditService writes the audit trail and the PHI access log in the same
                 transaction; it is injected like any other service.
                 Tests can also construct a service directly with plain values.
