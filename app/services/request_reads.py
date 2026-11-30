@@ -6,7 +6,8 @@ from fastapi import Depends
 from app.auth import CurrentUserDep
 from app.db.models import PriorAuthRequest, RequestStatus
 from app.db.session import SessionDep
-from app.rules.visibility import get_visible_request, visible_requests_query
+from app.errors import NotFound
+from app.rules.visibility import visible_requests_query
 from app.services.audit import AuditServiceDep
 
 
@@ -54,7 +55,11 @@ class RequestReadService:
 
     def get_request(self, request_id: uuid.UUID) -> PriorAuthRequest:
         """One visible request, or NotFound. Commits the PHI log row."""
-        found = get_visible_request(self.db, self.current_user, request_id)
+        found = self.db.scalars(
+            visible_requests_query(self.current_user).where(PriorAuthRequest.id == request_id)
+        ).first()
+        if found is None:  # missing and invisible look identical: no existence leak
+            raise NotFound("Request not found.")
         self.audit.log_phi_access([found.id])
         self.db.commit()
         return found

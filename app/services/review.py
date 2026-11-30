@@ -9,15 +9,16 @@ from sqlalchemy.orm import selectinload
 from app.auth import CurrentUserDep
 from app.db.models import (
     AuditAction,
+    DenialReason,
     Notification,
     PriorAuthRequest,
     RequestStatus,
 )
 from app.db.session import SessionDep
 from app.errors import Conflict, Forbidden, NotFound, ValidationFailed
-from app.rules.conflict_of_interest import conflict_of_interest_clause, has_conflict_of_interest
+from app.rules.conflict_of_interest import conflict_of_interest_clause
 from app.rules.decision import status_from_outcomes, validate_decision
-from app.rules.visibility import get_visible_request
+from app.rules.visibility import visible_requests_query
 from app.schemas.reviewer import DecisionIn
 from app.services.audit import AuditServiceDep
 
@@ -67,7 +68,7 @@ class ReviewService:
         found = db.get(PriorAuthRequest, request_id)
         if found is None:
             raise NotFound("Request not found.")
-        if has_conflict_of_interest(db, reviewer_id, found.member_id):
+        if self._has_conflict_of_interest(reviewer_id, found.member_id):
             raise Forbidden(
                 "You treat this patient and cannot review it.", code="REVIEWER_CONFLICT"
             )
@@ -102,14 +103,15 @@ class ReviewService:
     def decide_request(self, request_id: uuid.UUID, body: DecisionIn) -> PriorAuthRequest:
         """Record one outcome per procedure and finalise the request. Commits."""
         db, reviewer_id = self.db, self.current_user.reviewer_id
-        found = get_visible_request(db, self.current_user, request_id)
+        found = self._get_visible_request(request_id)
         self._check_can_decide(found.status, found.assigned_reviewer_id)
         # Re-checked here, not only at claim: practice links can change after the claim.
-        if has_conflict_of_interest(db, reviewer_id, found.member_id):
+        if self._has_conflict_of_interest(reviewer_id, found.member_id):
             raise Forbidden(
                 "You treat this patient and cannot review it.", code="REVIEWER_CONFLICT"
             )
-        errors = validate_decision(db, found, body)
+        known_reasons = set(db.scalars(select(DenialReason.code)))
+        errors = validate_decision(found, body, known_reasons)
         if errors:
             raise ValidationFailed("The decision has errors", errors)
 
@@ -150,6 +152,19 @@ class ReviewService:
         db.add(Notification(practice_id=found.practice_id, request_id=request_id, kind="decision"))
         db.commit()
         return found
+
+    def _get_visible_request(self, request_id: uuid.UUID) -> PriorAuthRequest:
+        """The request if this user may see it. Missing and invisible both give NotFound,
+        so a request's existence never leaks."""
+        found = self.db.scalars(
+            visible_requests_query(self.current_user).where(PriorAuthRequest.id == request_id)
+        ).first()
+        if found is None:
+            raise NotFound("Request not found.")
+        return found
+
+    def _has_conflict_of_interest(self, reviewer_id: str, member_id: str) -> bool:
+        return self.db.scalar(select(conflict_of_interest_clause(reviewer_id, member_id)))
 
     def _check_can_decide(self, status: str, assigned_reviewer_id: str | None) -> None:
         if status != RequestStatus.in_review:

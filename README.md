@@ -56,8 +56,9 @@ app/services/   business rules. One class per area (SubmissionService, ReviewSer
                 transaction; it is injected like any other service.
                 Tests can also construct a service directly with plain values.
 app/rules/      stateless business rules the services share: validation, visibility,
-                conflict of interest, medical code formats. Plain functions that get
-                everything as arguments and never commit.
+                conflict of interest, medical code formats. Pure functions: they get
+                plain values and never touch the database. Visibility and conflict of
+                interest build SQL conditions; the services run every query themselves.
 app/schemas/    request and response models, shared by both layers.
 app/db/         SQLAlchemy models (the data layer) and the session: one engine (connection
                 pool) per process; `get_db` yields one session per request. No repository

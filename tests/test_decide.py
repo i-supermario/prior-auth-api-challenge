@@ -218,13 +218,13 @@ def test_reassignment_between_load_and_lock_is_caught(as_user, seeded, frozen_no
     rid, p = claimed_request(as_user)
     real_errors = review.validate_decision
 
-    def reassign_meanwhile(db, found, body):
-        db.execute(
+    def reassign_meanwhile(found, body, known_reasons):
+        seeded.execute(
             update(PriorAuthRequest.__table__)
             .where(PriorAuthRequest.__table__.c.id == uuid.UUID(rid))
             .values(assigned_reviewer_id="rev_doc")
         )
-        return real_errors(db, found, body)
+        return real_errors(found, body, known_reasons)
 
     monkeypatch.setattr(review, "validate_decision", reassign_meanwhile)
     nurse = CurrentUser("u_rev_nurse", Role.reviewer, None, None, "rev_nurse")

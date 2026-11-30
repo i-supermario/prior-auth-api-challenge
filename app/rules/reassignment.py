@@ -1,7 +1,5 @@
 """Business rules for an admin reassigning a request."""
 
-from sqlalchemy.orm import Session
-
 from app.db.models import PriorAuthRequest, RequestStatus, Reviewer
 from app.errors import FieldError
 
@@ -12,8 +10,9 @@ REASSIGNABLE = (RequestStatus.submitted, RequestStatus.in_review)
 
 
 def validate_reassignment(
-    db: Session, found: PriorAuthRequest, reviewer_id: str, reason: str
+    found: PriorAuthRequest, reviewer: Reviewer | None, reason: str
 ) -> list[FieldError]:
+    """`reviewer` is the target reviewer, or None if no reviewer has that id."""
     errors: list[FieldError] = []
     if not reason.strip():
         errors.append(
@@ -27,11 +26,11 @@ def validate_reassignment(
                 message=f"Reason is limited to {REASON_MAX} characters.",
             )
         )
-    if db.get(Reviewer, reviewer_id) is None:
+    if reviewer is None:
         errors.append(
             FieldError(field="reviewer_id", code="UNKNOWN_REVIEWER", message="No such reviewer.")
         )
-    elif reviewer_id == found.assigned_reviewer_id:
+    elif reviewer.id == found.assigned_reviewer_id:
         errors.append(
             FieldError(
                 field="reviewer_id",

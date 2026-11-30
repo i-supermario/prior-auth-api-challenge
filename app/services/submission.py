@@ -11,6 +11,8 @@ from sqlalchemy.exc import IntegrityError
 from app.auth import CurrentUserDep
 from app.db.models import (
     AuditAction,
+    Coverage,
+    MemberPracticeLink,
     Practice,
     PriorAuthRequest,
     RequestProcedure,
@@ -122,8 +124,16 @@ class SubmissionService:
                 return _replay_or_reject(existing, body_hash), False
 
         practice = db.get(Practice, user.practice_id)
+        is_linked = db.get(MemberPracticeLink, (payload.member_id, practice.id)) is not None
+        coverages = list(
+            db.scalars(select(Coverage).where(Coverage.member_id == payload.member_id))
+        )
         errors = validate_submission(
-            db, practice, payload, local_today(practice.timezone, self.now)
+            practice,
+            payload,
+            local_today(practice.timezone, self.now),
+            is_linked=is_linked,
+            coverages=coverages,
         )
         if errors:
             raise ValidationFailed("The submission has errors", errors)

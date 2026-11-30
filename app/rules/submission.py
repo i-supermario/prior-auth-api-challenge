@@ -3,10 +3,7 @@
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
-from app.db.models import Coverage, MemberPracticeLink, Practice
+from app.db.models import Coverage, Practice
 from app.errors import FieldError
 from app.rules.medical_codes import classify_procedure_code, is_valid_icd10, normalize_code
 from app.schemas.office import ProcedureIn, SubmissionIn
@@ -49,11 +46,20 @@ def normalize_submission(payload: SubmissionIn) -> SubmissionIn:
 
 
 def validate_submission(
-    db: Session, practice: Practice, payload: SubmissionIn, today: date
+    practice: Practice,
+    payload: SubmissionIn,
+    today: date,
+    *,
+    is_linked: bool,
+    coverages: list[Coverage],
 ) -> list[FieldError]:
-    """Returns every problem found, never just the first. Expects a normalized payload."""
+    """Returns every problem found, never just the first. Expects a normalized payload.
+
+    `is_linked`: the member is linked to this practice. `coverages`: all of the member's
+    coverage periods.
+    """
     errors: list[FieldError] = []
-    errors += _check_member_and_coverage(db, practice, payload)
+    errors += _check_member_and_coverage(payload, is_linked, coverages)
     errors += _check_date(practice, payload.date_of_service, today)
     errors += _check_diagnosis(payload.diagnosis_code)
     errors += _check_procedures(payload.procedures)
@@ -62,12 +68,11 @@ def validate_submission(
 
 
 def _check_member_and_coverage(
-    db: Session, practice: Practice, payload: SubmissionIn
+    payload: SubmissionIn, is_linked: bool, coverages: list[Coverage]
 ) -> list[FieldError]:
     member_id = payload.member_id
     dos = payload.date_of_service
-    linked = db.get(MemberPracticeLink, (member_id, practice.id))
-    if linked is None:
+    if not is_linked:
         # Same message whether the member is unknown or just not ours.
         return [
             FieldError(
@@ -80,7 +85,6 @@ def _check_member_and_coverage(
             )
         ]
 
-    coverages = db.scalars(select(Coverage).where(Coverage.member_id == member_id)).all()
     if any(c.start_date <= dos and (c.end_date is None or c.end_date >= dos) for c in coverages):
         return []
 

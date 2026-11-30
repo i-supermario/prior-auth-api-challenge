@@ -1,15 +1,13 @@
-import uuid
-
 from sqlalchemy import Select, false, or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import selectinload
 
 from app.auth import CurrentUser, Role
 from app.db.models import PriorAuthRequest, RequestProcedure
-from app.errors import NotFound
 
 
 def visible_requests_query(current_user: CurrentUser) -> Select[tuple[PriorAuthRequest]]:
-    """Every read of prior_auth_requests goes through this, so one place decides who sees what."""
+    """Every read of prior_auth_requests starts from this query, so one place decides who
+    sees what. Builds the query only; services run it."""
     query = select(PriorAuthRequest).options(
         selectinload(PriorAuthRequest.procedures).selectinload(RequestProcedure.denial_reason),
         selectinload(PriorAuthRequest.practice),
@@ -31,14 +29,3 @@ def visible_requests_query(current_user: CurrentUser) -> Select[tuple[PriorAuthR
             return query
         case _:
             return query.where(false())  # unknown role or missing id sees nothing
-
-
-def get_visible_request(
-    db: Session, current_user: CurrentUser, request_id: uuid.UUID
-) -> PriorAuthRequest:
-    found = db.scalars(
-        visible_requests_query(current_user).where(PriorAuthRequest.id == request_id)
-    ).first()
-    if found is None:  # missing and invisible look identical: no existence leak
-        raise NotFound("Request not found.")
-    return found

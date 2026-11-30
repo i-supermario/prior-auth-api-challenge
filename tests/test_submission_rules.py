@@ -1,6 +1,8 @@
 from datetime import UTC, date, datetime, timedelta
 
-from app.db.models import Practice
+from sqlalchemy import select
+
+from app.db.models import Coverage, MemberPracticeLink, Practice
 from app.rules.submission import (
     add_one_year,
     local_today,
@@ -23,7 +25,11 @@ def payload(**overrides) -> SubmissionIn:
 
 
 def run(db, p: SubmissionIn, practice_id: str = "prac_maine"):
-    return validate_submission(db, db.get(Practice, practice_id), normalize_submission(p), TODAY)
+    p = normalize_submission(p)
+    linked = db.get(MemberPracticeLink, (p.member_id, practice_id)) is not None
+    coverages = list(db.scalars(select(Coverage).where(Coverage.member_id == p.member_id)))
+    practice = db.get(Practice, practice_id)
+    return validate_submission(practice, p, TODAY, is_linked=linked, coverages=coverages)
 
 
 def codes_of(errors) -> list[str]:

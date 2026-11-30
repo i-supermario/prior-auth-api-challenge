@@ -1,19 +1,17 @@
 """Business rules for a reviewer's decision."""
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
-from app.db.models import DenialReason, Outcome, PriorAuthRequest, RequestStatus
+from app.db.models import Outcome, PriorAuthRequest, RequestStatus
 from app.errors import FieldError
 from app.schemas.reviewer import DecisionIn
 
 RATIONALE_MAX = 10_000
 
 
-def validate_decision(db: Session, found: PriorAuthRequest, body: DecisionIn) -> list[FieldError]:
+def validate_decision(
+    found: PriorAuthRequest, body: DecisionIn, known_reasons: set[str]
+) -> list[FieldError]:
     """Every problem with the decision body, in line order, then the missing procedures."""
     by_id = {p.id: p for p in found.procedures}
-    known_reasons = set(db.scalars(select(DenialReason.code)))
     seen: set[int] = set()
     errors: list[FieldError] = []
 

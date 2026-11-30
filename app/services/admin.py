@@ -16,9 +16,9 @@ from app.db.models import (
 )
 from app.db.session import SessionDep
 from app.errors import Conflict, Forbidden, NotFound, ValidationFailed
-from app.rules.conflict_of_interest import has_conflict_of_interest
+from app.rules.conflict_of_interest import conflict_of_interest_clause
 from app.rules.reassignment import REASSIGNABLE, validate_reassignment
-from app.rules.visibility import get_visible_request
+from app.rules.visibility import visible_requests_query
 from app.services.audit import AuditServiceDep
 
 
@@ -54,10 +54,10 @@ class AdminService:
             raise NotFound("Request not found.")
         if found.status not in REASSIGNABLE:
             raise Conflict("A decided request cannot be reassigned.", code="INVALID_STATE")
-        errors = validate_reassignment(db, found, reviewer_id, reason)
+        errors = validate_reassignment(found, db.get(Reviewer, reviewer_id), reason)
         if errors:
             raise ValidationFailed("The reassignment has errors", errors)
-        if has_conflict_of_interest(db, reviewer_id, found.member_id):
+        if self._has_conflict_of_interest(reviewer_id, found.member_id):
             raise Forbidden("That reviewer treats this patient.", code="REVIEWER_CONFLICT")
 
         previous = found.assigned_reviewer_id
@@ -75,7 +75,7 @@ class AdminService:
 
     def list_audit_events(self, request_id: uuid.UUID) -> list[AuditEvent]:
         """Every state change of one request, oldest first. Logged as PHI access. Commits."""
-        get_visible_request(self.db, self.current_user, request_id)  # 404 for an unknown request
+        self._get_visible_request(request_id)  # 404 for an unknown request
         events = list(
             self.db.scalars(
                 select(AuditEvent)
@@ -142,6 +142,19 @@ class AdminService:
             .order_by(Reviewer.name, Reviewer.id)
         )
         return list(self.db.execute(query))
+
+    def _get_visible_request(self, request_id: uuid.UUID) -> PriorAuthRequest:
+        """The request if this user may see it. Missing and invisible both give NotFound,
+        so a request's existence never leaks."""
+        found = self.db.scalars(
+            visible_requests_query(self.current_user).where(PriorAuthRequest.id == request_id)
+        ).first()
+        if found is None:
+            raise NotFound("Request not found.")
+        return found
+
+    def _has_conflict_of_interest(self, reviewer_id: str, member_id: str) -> bool:
+        return self.db.scalar(select(conflict_of_interest_clause(reviewer_id, member_id)))
 
 
 AdminServiceDep = Annotated[AdminService, Depends()]
